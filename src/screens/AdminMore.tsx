@@ -9,7 +9,7 @@ import { api, API_BASE } from '../lib/api'
 import { colors, spacing } from '../lib/theme'
 import { Ionicons } from '@expo/vector-icons'
 
-type ViewKey = 'hub' | 'reports' | 'qr' | 'escalation' | 'masterdata' | 'ranking' | 'performance'
+type ViewKey = 'hub' | 'reports' | 'qr' | 'escalation' | 'masterdata' | 'ranking' | 'performance' | 'activity'
 
 const TOOLS: { key: Exclude<ViewKey, 'hub'>; label: string; icon: keyof typeof Ionicons.glyphMap; desc: string }[] = [
   { key: 'reports', label: 'Reports', icon: 'stats-chart', desc: 'Complaints & attendance analytics' },
@@ -18,6 +18,7 @@ const TOOLS: { key: Exclude<ViewKey, 'hub'>; label: string; icon: keyof typeof I
   { key: 'masterdata', label: 'Master Data', icon: 'albums', desc: 'Categories & areas' },
   { key: 'ranking', label: 'Rankings', icon: 'trophy', desc: 'Agency performance ranking' },
   { key: 'performance', label: 'ITPO Perf.', icon: 'speedometer', desc: 'Official resolution stats' },
+  { key: 'activity', label: 'Activity Logs', icon: 'list', desc: 'Audit trail of all actions' },
 ]
 
 const isDone = (c: any) => c.status === 'COMPLETED' || c.status === 'RESOLVED'
@@ -25,6 +26,7 @@ const VIEW_TITLES: Record<ViewKey, string> = {
   hub: 'Admin Tools', reports: 'Reports & Analytics', qr: 'QR Manager',
   escalation: 'Escalation Settings', masterdata: 'Master Data',
   ranking: 'Housekeeping Ranking', performance: 'ITPO Performance',
+  activity: 'Activity Logs',
 }
 
 export default function AdminMore({ complaints, zones, agencies, officials, attendance, onChanged, showToast }: any) {
@@ -56,11 +58,12 @@ export default function AdminMore({ complaints, zones, agencies, officials, atte
           </View>
         )}
         {view === 'reports' && <ReportsView complaints={complaints} attendance={attendance} zones={zones} agencies={agencies} />}
-        {view === 'qr' && <QrManager zones={zones} showToast={showToast} onChanged={reload} />}
+        {view === 'qr' && <QrManager zones={zones} agencies={agencies} showToast={showToast} onChanged={reload} />}
         {view === 'escalation' && <EscalationSettings showToast={showToast} />}
         {view === 'masterdata' && <MasterData zones={zones} showToast={showToast} onChanged={reload} />}
         {view === 'ranking' && <RankingView complaints={complaints} agencies={agencies} />}
         {view === 'performance' && <PerformanceView complaints={complaints} officials={officials} />}
+        {view === 'activity' && <ActivityView />}
       </ScrollView>
     </View>
   )
@@ -150,11 +153,20 @@ const QR_FG_PRESETS = ['#0b3c4a', '#111827', '#0f766e', '#4f46e5', '#b91c1c']
 const QR_BG_PRESETS = ['#ffffff', '#f8fafc', '#e8f8ef', '#fff7ed']
 
 function qrPayload(item: any): string {
-  if (item.type === 'complaint' && item.zone) return `${API_BASE}/raise-complaint?zone=${encodeURIComponent(item.zone)}`
+  if (item.type === 'complaint') {
+    const p = new URLSearchParams()
+    if (item.zone) p.set('zone', item.zone)
+    const agId = item.agency_id ?? item.agencyId
+    const agName = item.agency_name ?? item.agencyName
+    if (agId) p.set('agencyId', String(agId))
+    if (agName) p.set('agency', agName)
+    const qs = p.toString()
+    return `${API_BASE}/raise-complaint${qs ? `?${qs}` : ''}`
+  }
   return item.url || `${API_BASE}/raise-complaint`
 }
 
-function QrManager({ zones, showToast, onChanged }: any) {
+function QrManager({ zones, agencies, showToast, onChanged }: any) {
   const [records, setRecords] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -164,6 +176,7 @@ function QrManager({ zones, showToast, onChanged }: any) {
   const [f, setF] = useState<any>({})
   const [saving, setSaving] = useState(false)
   const [zonePicker, setZonePicker] = useState(false)
+  const [agencyPicker, setAgencyPicker] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -192,9 +205,10 @@ function QrManager({ zones, showToast, onChanged }: any) {
     setEditing(item || null)
     setF(item ? {
       title: item.title || '', type: item.type || 'complaint', zone: item.zone || '',
-      url: item.url || '', fgColor: item.fg_color || item.fgColor || '#0b3c4a',
+      url: item.url || '', agencyId: item.agency_id ?? item.agencyId ?? null, agencyName: (item.agency_name ?? item.agencyName) || '',
+      fgColor: item.fg_color || item.fgColor || '#0b3c4a',
       bgColor: item.bg_color || item.bgColor || '#ffffff', size: item.size || 220, status: item.status || 'Active',
-    } : { title: '', type: 'complaint', zone: '', url: '', fgColor: '#0b3c4a', bgColor: '#ffffff', size: 220, status: 'Active' })
+    } : { title: '', type: 'complaint', zone: '', url: '', agencyId: null, agencyName: '', fgColor: '#0b3c4a', bgColor: '#ffffff', size: 220, status: 'Active' })
     setFormOpen(true)
   }
 
@@ -203,7 +217,8 @@ function QrManager({ zones, showToast, onChanged }: any) {
     if (f.type === 'complaint' && !f.zone) { showToast('Zone is required for complaint QR', 'error'); return }
     setSaving(true)
     try {
-      await api.post('/api/qrcodes', { ...(editing ? { id: Number(editing.id) } : {}), ...f })
+      const ag = (agencies || []).find((a: any) => a.id === f.agencyId)
+      await api.post('/api/qrcodes', { ...(editing ? { id: Number(editing.id) } : {}), ...f, agencyName: ag?.name || f.agencyName || '' })
       showToast(editing ? 'QR updated' : 'QR created')
       setFormOpen(false); load(); onChanged?.()
     } catch (e: any) { showToast(e.message || 'Save failed', 'error') }
@@ -214,7 +229,8 @@ function QrManager({ zones, showToast, onChanged }: any) {
     try {
       await api.post('/api/qrcodes', {
         id: Number(item.id), title: item.title, type: item.type, zone: item.zone,
-        url: item.url, fgColor: item.fg_color || item.fgColor, bgColor: item.bg_color || item.bgColor,
+        url: item.url, agencyId: item.agency_id ?? item.agencyId ?? null, agencyName: item.agency_name ?? item.agencyName ?? '',
+        fgColor: item.fg_color || item.fgColor, bgColor: item.bg_color || item.bgColor,
         size: item.size, status: item.status === 'Active' ? 'Inactive' : 'Active',
       })
       load()
@@ -271,6 +287,7 @@ function QrManager({ zones, showToast, onChanged }: any) {
             <View style={{ flexDirection: 'row', gap: 4, marginTop: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
               <Badge text={item.type === 'complaint' ? 'Complaint' : 'Custom'} color={item.type === 'complaint' ? colors.tealDeep : colors.info} />
               {item.system && <Badge text="Auto" color={colors.textMuted} />}
+              {!item.system && (item.agency_name || item.agencyName) ? <Badge text={item.agency_name || item.agencyName} color={colors.info} /> : null}
               <Badge text={item.status === 'Active' ? 'Active' : 'Inactive'} color={item.status === 'Active' ? colors.success : colors.textMuted} />
             </View>
             <Text style={[styles.itemDate, { fontSize: 9 }]} numberOfLines={1}>{qrPayload(item)}</Text>
@@ -299,13 +316,22 @@ function QrManager({ zones, showToast, onChanged }: any) {
           ))}
         </View>
         {f.type === 'complaint' ? (
-          <View style={{ marginBottom: spacing.md }}>
-            <Text style={styles.label}>Zone *</Text>
-            <TouchableOpacity onPress={() => setZonePicker(true)} style={styles.selectBox}>
-              <Text style={{ color: f.zone ? colors.text : colors.textMuted, fontSize: 14 }}>{f.zone || 'Select zone'}</Text>
-              <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
-            </TouchableOpacity>
-          </View>
+          <>
+            <View style={{ marginBottom: spacing.md }}>
+              <Text style={styles.label}>Zone</Text>
+              <TouchableOpacity onPress={() => setZonePicker(true)} style={styles.selectBox}>
+                <Text style={{ color: f.zone ? colors.text : colors.textMuted, fontSize: 14 }}>{f.zone || 'Select zone'}</Text>
+                <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+            <View style={{ marginBottom: spacing.md }}>
+              <Text style={styles.label}>Assign Agency</Text>
+              <TouchableOpacity onPress={() => setAgencyPicker(true)} style={styles.selectBox}>
+                <Text style={{ color: f.agencyId ? colors.text : colors.textMuted, fontSize: 14 }}>{(agencies || []).find((a: any) => a.id === f.agencyId)?.name || 'Auto (by zone)'}</Text>
+                <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          </>
         ) : (
           <Input label="URL" value={f.url || ''} onChangeText={(v) => setF({ ...f, url: v })} placeholder="https://..." />
         )}
@@ -337,6 +363,20 @@ function QrManager({ zones, showToast, onChanged }: any) {
               <TouchableOpacity key={z.id || z.name} onPress={() => { setF({ ...f, zone: z.name }); setZonePicker(false) }} style={styles.zoneRow}>
                 <Text style={styles.itemTitle}>{z.name}</Text>
                 {f.zone === z.name && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </AppModal>
+        <AppModal visible={agencyPicker} onClose={() => setAgencyPicker(false)} title="Assign Agency">
+          <ScrollView style={{ maxHeight: 400 }}>
+            <TouchableOpacity onPress={() => { setF({ ...f, agencyId: null, agencyName: '' }); setAgencyPicker(false) }} style={styles.zoneRow}>
+              <Text style={styles.itemTitle}>Auto (by zone)</Text>
+              {!f.agencyId && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+            {(agencies || []).filter((a: any) => a.status !== 'Inactive').map((a: any) => (
+              <TouchableOpacity key={a.id} onPress={() => { setF({ ...f, agencyId: a.id, agencyName: a.name }); setAgencyPicker(false) }} style={styles.zoneRow}>
+                <Text style={styles.itemTitle}>{a.name}</Text>
+                {f.agencyId === a.id && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
               </TouchableOpacity>
             ))}
           </ScrollView>
@@ -627,6 +667,60 @@ function PerformanceView({ complaints, officials }: any) {
         </Card>
       ))}
       {!rows.length && <EmptyState icon="id-card-outline" title="No officials" />}
+    </>
+  )
+}
+
+/* ---------------- Activity Logs ---------------- */
+
+function ActivityView() {
+  const [logs, setLogs] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+  const [actorFilter, setActorFilter] = useState('All')
+
+  useEffect(() => {
+    api.get('/api/activity').then((d) => setLogs(d.logs || d.activity || [])).catch(() => {}).finally(() => setLoading(false))
+  }, [])
+
+  const actors = Array.from(new Set(logs.map((l: any) => l.actor).filter(Boolean))).sort() as string[]
+  const q = search.trim().toLowerCase()
+  const filtered = logs.filter((l: any) => {
+    const mq = !q || [l.actor, l.action, l.details, l.entity_type, l.timestamp].some((v) => String(v || '').toLowerCase().includes(q))
+    const ma = actorFilter === 'All' || l.actor === actorFilter
+    return mq && ma
+  })
+
+  if (loading) return <Text style={styles.itemSub}>Loading…</Text>
+
+  return (
+    <>
+      <View style={styles.searchRow}>
+        <View style={[styles.inputWrap, { flex: 1 }]}>
+          <Ionicons name="search" size={16} color={colors.textMuted} />
+          <TextInput value={search} onChangeText={setSearch} placeholder="Search activity..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+        </View>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: spacing.md }}>
+        {['All', ...actors.slice(0, 10)].map((a) => (
+          <TouchableOpacity key={a} onPress={() => setActorFilter(a)} style={[styles.filterChip, actorFilter === a && styles.filterChipActive]}>
+            <Text style={[styles.filterText, actorFilter === a && { color: '#fff' }]}>{a}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+      <Text style={styles.sectionTitle}>Activity ({filtered.length})</Text>
+      {filtered.slice(0, 200).map((l: any, i: number) => (
+        <Card key={l.id || i} style={{ marginBottom: spacing.sm, paddingVertical: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={styles.itemTitle}>{l.action}</Text>
+            <Badge text={l.role || 'System'} />
+          </View>
+          <Text style={styles.itemSub}>{l.actor}{l.entity_type ? ` • ${l.entity_type}` : ''}{l.entity_id ? ` #${l.entity_id}` : ''}</Text>
+          {!!l.details && <Text style={styles.itemSub}>{l.details}</Text>}
+          <Text style={styles.itemDate}>{l.timestamp ? new Date(l.timestamp).toLocaleString('en-IN') : ''}</Text>
+        </Card>
+      ))}
+      {!filtered.length && <EmptyState icon="list-outline" title="No activity found" />}
     </>
   )
 }

@@ -12,6 +12,9 @@ import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
+import * as Print from 'expo-print'
+import * as Sharing from 'expo-sharing'
+import * as FileSystem from 'expo-file-system/legacy'
 import AdminMore from './AdminMore'
 
 type Tab = 'overview' | 'complaints' | 'directory' | 'zones' | 'attendance' | 'alerts' | 'more'
@@ -51,7 +54,7 @@ export default function AdminDashboard() {
   const [agForm, setAgForm] = useState<any>(null)
   const [offForm, setOffForm] = useState<any>(null)
   const [zoneForm, setZoneForm] = useState<any>(null)
-  const [staffEdit, setStaffEdit] = useState<any>(null)
+  const [staffForm, setStaffForm] = useState<any>(null)
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => setToast({ msg, type })
 
@@ -200,6 +203,40 @@ export default function AdminDashboard() {
     ])
   }
 
+  const deleteAgency = (a: any) => {
+    Alert.alert('Delete Agency', `Delete "${a.name}"? This also removes association for its staff records.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => { await api.del('/api/agencies', { id: a.id }).catch(() => {}); showToast('Agency deleted', 'info'); load() } },
+    ])
+  }
+
+  const deleteOfficial = (o: any) => {
+    Alert.alert('Delete Official', `Delete "${o.name}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => { await api.del('/api/officials', { id: o.id }).catch(() => {}); showToast('Official deleted', 'info'); load() } },
+    ])
+  }
+
+  const deleteStaff = (s: any) => {
+    Alert.alert('Delete Staff', `Delete "${s.name}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => { await api.del('/api/staff', { id: s.id }).catch(() => {}); showToast('Staff deleted', 'info'); setStaffForm(null); load() } },
+    ])
+  }
+
+  const saveStaff = async (data: any) => {
+    try {
+      if (data.id) {
+        await api.patch('/api/staff', { id: data.id, ...data })
+        showToast('Staff updated')
+      } else {
+        await api.post('/api/staff', data)
+        showToast('Staff created')
+      }
+      setStaffForm(null); logActivity(data.id ? 'Staff Updated' : 'Staff Created', data.name); load()
+    } catch (e: any) { showToast(e.message || 'Save failed', 'error') }
+  }
+
   const toggleStaffStatus = async (s: any) => {
     const status = s.status === 'Active' ? 'Inactive' : 'Active'
     await api.patch('/api/staff', { id: s.id, name: s.name, role: s.role, designation: s.designation, phone: s.phone, email: s.email, zones: s.zones || [], shift: s.shift || 'No Shift', status, agencyId: s.agency_id })
@@ -267,7 +304,7 @@ export default function AdminDashboard() {
               <Button title="New" icon="add" onPress={() => setShowComplaintForm(true)} style={{ width: 76, height: 42 }} />
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: spacing.md }}>
-              {['All', 'PENDING', 'IN_PROGRESS', 'COMPLETED'].map((f) => (
+              {['All', 'PENDING', 'IN_PROGRESS', 'COMPLETED', 'RESOLVED'].map((f) => (
                 <TouchableOpacity key={f} onPress={() => setStatusFilter(f)} style={[styles.filterChip, statusFilter === f && styles.filterChipActive]}>
                   <Text style={[styles.filterText, statusFilter === f && { color: '#fff' }]}>{f === 'PENDING' ? 'Pending' : f === 'IN_PROGRESS' ? 'In Progress' : f}</Text>
                 </TouchableOpacity>
@@ -295,7 +332,7 @@ export default function AdminDashboard() {
               <Button title="Add" icon="add" onPress={() => {
                 if (dirSub === 'agencies') setAgForm({ name: '', contactPerson: '', phone: '', email: '', address: '', zones: [], services: ['Housekeeping'], status: 'Active', staff: [] })
                 else if (dirSub === 'officials') setOffForm({ name: '', username: '', employeeId: '', designation: '', phone: '', email: '', password: '', zones: [], status: 'Active' })
-                else showToast('Use Agencies form to add staff', 'info')
+                else setStaffForm({ name: '', role: 'Field Staff', designation: '', phone: '', email: '', agencyId: null, zones: [], shift: 'No Shift', status: 'Active' })
               }} style={{ width: 76, height: 42 }} />
             </View>
 
@@ -309,14 +346,18 @@ export default function AdminDashboard() {
                       <Text style={styles.itemSub}>{(a.services || []).join(', ') || 'Housekeeping'}</Text>
                       <Text style={styles.itemSub}>{(a.zones || []).length ? `${a.zones.length} zones` : 'No zones'} • {a.employee_count ?? 0} staff</Text>
                     </View>
-                    <Badge text={a.status === 'Active' ? 'Active' : 'Inactive'} />
+                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                      <Badge text={a.status === 'Active' ? 'Active' : 'Inactive'} />
+                      <TouchableOpacity onPress={() => deleteAgency(a)}><Text style={{ fontSize: 11, fontWeight: '700', color: colors.danger }}>Delete</Text></TouchableOpacity>
+                    </View>
                   </View>
                 </Card>
               </TouchableOpacity>
             ))}
 
             {dirSub === 'staff' && dirFiltered.map((s) => (
-              <Card key={s.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <TouchableOpacity key={s.id} onPress={() => setStaffForm({ id: s.id, name: s.name, role: s.role || 'Field Staff', designation: s.designation || '', phone: s.phone || '', email: s.email || '', username: s.username || '', agencyId: s.agency_id ?? null, zones: Array.isArray(s.zones) ? s.zones : [], shift: s.shift || 'No Shift', status: s.status || 'Active' })}>
+              <Card style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <View style={styles.avatar}><Text style={styles.avatarText}>{(s.name || '?')[0]}</Text></View>
                 <View style={{ flex: 1, marginLeft: spacing.md }}>
                   <Text style={styles.itemTitle}>{s.name}</Text>
@@ -330,6 +371,7 @@ export default function AdminDashboard() {
                   </TouchableOpacity>
                 </View>
               </Card>
+              </TouchableOpacity>
             ))}
 
             {dirSub === 'officials' && dirFiltered.map((o) => (
@@ -341,7 +383,10 @@ export default function AdminDashboard() {
                     <Text style={styles.itemSub}>{o.designation || 'Official'} • {o.phone || o.email || '—'}</Text>
                     <Text style={styles.itemSub} numberOfLines={1}>{zonesOf(o).join(', ') || 'All Zones'}</Text>
                   </View>
-                  <Badge text={o.status === 'Active' ? 'Active' : 'Inactive'} />
+                  <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                    <Badge text={o.status === 'Active' ? 'Active' : 'Inactive'} />
+                    <TouchableOpacity onPress={() => deleteOfficial(o)}><Text style={{ fontSize: 11, fontWeight: '700', color: colors.danger }}>Delete</Text></TouchableOpacity>
+                  </View>
                 </Card>
               </TouchableOpacity>
             ))}
@@ -374,21 +419,7 @@ export default function AdminDashboard() {
         )}
 
         {tab === 'attendance' && (
-          <>
-            <Text style={styles.sectionTitle}>Attendance Records ({attendance.length})</Text>
-            {attendance.slice(0, 100).map((r: any, i: number) => (
-              <Card key={r.id || i} style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={[styles.avatar, { backgroundColor: colors.successBg }]}><Ionicons name="checkmark" size={16} color={colors.success} /></View>
-                <View style={{ flex: 1, marginLeft: spacing.md }}>
-                  <Text style={styles.itemTitle}>{r.staff_name || r.staffName}</Text>
-                  <Text style={styles.itemSub}>{r.zone} • {r.agency || ''}</Text>
-                  <Text style={styles.itemDate}>{(r.markedAt || r.marked_at || r.dateTime) ? new Date(r.markedAt || r.marked_at || r.dateTime).toLocaleString() : ''}</Text>
-                </View>
-                {(r.photo_url || r.photoFile || r.photo) && <Ionicons name="image" size={18} color={colors.primary} />}
-              </Card>
-            ))}
-            {!attendance.length && <EmptyState icon="calendar-outline" title="No attendance records" />}
-          </>
+          <AdminAttendance attendance={attendance} zones={zones} staff={staff} onChanged={load} showToast={showToast} />
         )}
 
         {tab === 'alerts' && (
@@ -428,6 +459,7 @@ export default function AdminDashboard() {
       <AgencyFormModal data={agForm} zones={zones} visible={!!agForm} onClose={() => setAgForm(null)} onSave={saveAgency} />
       <OfficialFormModal data={offForm} zones={zones} visible={!!offForm} onClose={() => setOffForm(null)} onSave={saveOfficial} />
       <ZoneFormModal data={zoneForm} visible={!!zoneForm} onClose={() => setZoneForm(null)} onSave={saveZone} />
+      <StaffFormModal data={staffForm} zones={zones} agencies={agencies} visible={!!staffForm} onClose={() => setStaffForm(null)} onSave={saveStaff} onDelete={deleteStaff} />
     </DashboardShell>
   )
 }
@@ -876,6 +908,221 @@ function ZoneFormModal({ data, visible, onClose, onSave }: any) {
         <Button title="Inactive" variant={f.status === 'Inactive' ? 'danger' : 'outline'} onPress={() => set('status', 'Inactive')} style={{ flex: 1 }} />
       </View>
       <Button title="Save Zone" icon="save" onPress={() => onSave({ ...f, access_mobiles: f.accessMobiles })} style={{ marginTop: spacing.md }} />
+    </AppModal>
+  )
+}
+
+/* ---------------- Admin Attendance (CRUD + export) ---------------- */
+
+function AdminAttendance({ attendance, zones, staff, onChanged, showToast }: any) {
+  const [search, setSearch] = useState('')
+  const [editRecord, setEditRecord] = useState<any>(null)
+  const [e, setE] = useState<any>({})
+  const [saving, setSaving] = useState(false)
+
+  const attTime = (r: any) => {
+    const t = r.markedAt || r.marked_at || r.dateTime
+    const d = t ? new Date(t) : null
+    return d && !isNaN(d.getTime()) ? d.toLocaleString('en-IN') : String(t || '')
+  }
+  const photoFileName = (r: any) => String(r.photoFile || r.photo_url || r.photo || '').split('/').filter(Boolean).pop() || ''
+
+  const filtered = (attendance || []).filter((r: any) => {
+    const q = search.toLowerCase()
+    return !q || [r.staffName, r.staff_name, r.zone, r.agency, r.remarks].some((v) => String(v || '').toLowerCase().includes(q))
+  })
+
+  const exportAtt = async (kind: 'pdf' | 'csv') => {
+    const rows = [...filtered]
+    if (!rows.length) { showToast('No records to export', 'error'); return }
+    const escCsv = (v: any) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
+    const stamp = new Date().toISOString().slice(0, 10)
+    try {
+      if (kind === 'csv') {
+        const header = ['Staff ID', 'Staff Name', 'Zone', 'Date & Time', 'GPS', 'Mobile', 'Agency', 'Accuracy', 'Remarks']
+        const csv = [header.join(','), ...rows.map((r: any) => [r.staffId ?? r.staff_id ?? '', r.staffName || r.staff_name || '', r.zone || '', attTime(r), r.gps || '', r.mobile || '', r.agency || '', r.accuracy || '', r.remarks || ''].map(escCsv).join(','))].join('\n')
+        const uri = `${FileSystem.cacheDirectory}attendance-${stamp}.csv`
+        await FileSystem.writeAsStringAsync(uri, csv)
+        if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'text/csv', dialogTitle: 'Export Attendance', UTI: 'public.comma-separated-values-text' })
+      } else {
+        const escHtml = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
+        const body = rows.map((r: any) => `<tr><td>${escHtml(r.staffId ?? r.staff_id ?? '')}</td><td>${escHtml(r.staffName || r.staff_name || '')}</td><td>${escHtml(r.zone || '')}</td><td>${escHtml(attTime(r))}</td><td>${escHtml(r.gps || '')}</td><td>${escHtml(r.mobile || '')}</td><td>${escHtml(r.agency || '')}</td><td>${escHtml(r.accuracy || '')}</td><td>${escHtml(r.remarks || '')}</td></tr>`).join('')
+        const html = `<!doctype html><html><head><meta charset="utf-8"/><style>body{font-family:Arial;padding:24px}h1{font-size:18px}table{width:100%;border-collapse:collapse;font-size:10px}th,td{border:1px solid #d1d5db;padding:5px 6px;text-align:left}th{background:#0b3c4a;color:#fff}tr:nth-child(even){background:#f8fafc}</style></head><body><h1>BM360 — Attendance Report</h1><p>Generated ${new Date().toLocaleString('en-IN')} · ${rows.length} record(s)</p><table><thead><tr><th>ID</th><th>Staff</th><th>Zone</th><th>Date &amp; Time</th><th>GPS</th><th>Mobile</th><th>Agency</th><th>Accuracy</th><th>Remarks</th></tr></thead><tbody>${body}</tbody></table></body></html>`
+        const { uri } = await Print.printToFileAsync({ html })
+        if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Export Attendance', UTI: 'com.adobe.pdf' })
+      }
+    } catch (err: any) { showToast(err?.message || 'Export failed', 'error') }
+  }
+
+  const saveEdit = async () => {
+    if (!editRecord?.id) return
+    setSaving(true)
+    try {
+      await api.patch('/api/attendance', { id: editRecord.id, staffName: e.staffName ?? editRecord.staffName ?? editRecord.staff_name, zone: e.zone ?? '', dateTime: e.dateTime, gps: e.gps ?? '', mobile: e.mobile ?? '', agency: e.agency ?? '', accuracy: e.accuracy ?? '', remarks: e.remarks ?? '' })
+      showToast('Attendance updated'); setEditRecord(null); onChanged?.()
+    } catch (err: any) { showToast(err.message || 'Update failed', 'error') }
+    setSaving(false)
+  }
+
+  const remove = (r: any) => {
+    Alert.alert('Delete Record', `Delete attendance for ${r.staffName || r.staff_name}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+        await api.del('/api/attendance', { id: r.id }).catch(() => {})
+        showToast('Record deleted', 'info'); onChanged?.()
+      } },
+    ])
+  }
+
+  return (
+    <>
+      <View style={styles.searchRow}>
+        <View style={[styles.inputWrap, { flex: 1 }]}>
+          <Ionicons name="search" size={16} color={colors.textMuted} />
+          <TextInput value={search} onChangeText={setSearch} placeholder="Search attendance..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
+        <Button title="PDF" variant="outline" icon="document-text-outline" onPress={() => exportAtt('pdf')} style={{ flex: 1 }} />
+        <Button title="Excel" variant="outline" icon="grid-outline" onPress={() => exportAtt('csv')} style={{ flex: 1 }} />
+      </View>
+      <Text style={styles.sectionTitle}>Attendance Records ({filtered.length})</Text>
+      {filtered.slice(0, 200).map((r: any, i: number) => {
+        const pf = photoFileName(r)
+        return (
+          <Card key={r.id || i} style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {pf ? (
+              <Image source={{ uri: photoUrl(pf) || undefined }} style={{ width: 40, height: 40, borderRadius: 20 }} resizeMode="cover" />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: colors.successBg }]}><Ionicons name="checkmark" size={16} color={colors.success} /></View>
+            )}
+            <View style={{ flex: 1, marginLeft: spacing.md }}>
+              <Text style={styles.itemTitle}>{r.staffName || r.staff_name}</Text>
+              <Text style={styles.itemSub}>{[r.zone, r.agency, attTime(r)].filter(Boolean).join(' • ')}</Text>
+              {(r.gps || r.accuracy || r.remarks) ? <Text style={styles.itemSub} numberOfLines={1}>{[r.gps, r.accuracy && `±${r.accuracy}`, r.remarks && r.remarks !== 'Daily attendance check-in' ? r.remarks : ''].filter(Boolean).join(' • ')}</Text> : null}
+            </View>
+            <View style={{ alignItems: 'flex-end', gap: 6 }}>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <TouchableOpacity onPress={() => { setEditRecord(r); setE({ staffName: r.staffName || r.staff_name || '', zone: r.zone || '', dateTime: r.markedAt || r.marked_at || r.dateTime || '', gps: r.gps || '', mobile: r.mobile || '', agency: r.agency || '', accuracy: r.accuracy || '', remarks: r.remarks || '' }) }}><Text style={styles.editLink}>Edit</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => remove(r)}><Text style={[styles.editLink, { color: colors.danger }]}>Delete</Text></TouchableOpacity>
+              </View>
+              {pf ? <Ionicons name="image" size={16} color={colors.primary} /> : null}
+            </View>
+          </Card>
+        )
+      })}
+      {!filtered.length && <EmptyState icon="calendar-outline" title="No attendance records" />}
+
+      <AppModal visible={!!editRecord} onClose={() => setEditRecord(null)} title="Edit Attendance">
+        <Input label="Staff Name" value={e.staffName || ''} onChangeText={(v) => setE({ ...e, staffName: v })} />
+        <Input label="Zone" value={e.zone || ''} onChangeText={(v) => setE({ ...e, zone: v })} />
+        <Input label="Date & Time (ISO)" value={e.dateTime || ''} onChangeText={(v) => setE({ ...e, dateTime: v })} placeholder="2025-01-01T09:00:00.000Z" />
+        <Input label="GPS (lat,lng)" value={e.gps || ''} onChangeText={(v) => setE({ ...e, gps: v })} />
+        <Input label="Mobile" value={e.mobile || ''} onChangeText={(v) => setE({ ...e, mobile: v })} keyboardType="phone-pad" />
+        <Input label="Agency" value={e.agency || ''} onChangeText={(v) => setE({ ...e, agency: v })} />
+        <Input label="Accuracy" value={e.accuracy || ''} onChangeText={(v) => setE({ ...e, accuracy: v })} />
+        <Input label="Remarks" value={e.remarks || ''} onChangeText={(v) => setE({ ...e, remarks: v })} multiline />
+        <Button title="Save Changes" icon="save" loading={saving} onPress={saveEdit} style={{ marginTop: spacing.md }} />
+      </AppModal>
+    </>
+  )
+}
+
+/* ---------------- Staff Form (add/edit/delete) ---------------- */
+
+const STAFF_ROLES = ['Field Staff', 'Supervisor', 'Manager']
+const STAFF_SHIFTS = ['Morning', 'Evening', 'Night', 'No Shift']
+
+function StaffFormModal({ data, zones, agencies, visible, onClose, onSave, onDelete }: any) {
+  const [f, setF] = useState<any>({})
+  const [zonePicker, setZonePicker] = useState(false)
+  const [agencyPicker, setAgencyPicker] = useState(false)
+  useEffect(() => { if (data) setF({ ...data, zones: Array.isArray(data.zones) ? data.zones : [] }) }, [data])
+  if (!visible || !data) return null
+  const set = (k: string, v: any) => setF((p: any) => ({ ...p, [k]: v }))
+  const zList: string[] = Array.isArray(f.zones) ? f.zones : []
+  const toggleZone = (zn: string) => set('zones', zList.includes(zn) ? zList.filter((z: string) => z !== zn) : [...zList, zn])
+
+  const save = () => {
+    if (!f.name?.trim()) return
+    onSave({
+      ...(f.id ? { id: f.id } : {}),
+      agencyId: f.agencyId ?? null,
+      name: f.name.trim(), role: f.role || 'Field Staff', designation: f.designation || '',
+      phone: f.phone || '', email: f.email || '', username: f.username || '',
+      zones: zList, shift: f.shift || 'No Shift', status: f.status || 'Active',
+    })
+  }
+
+  return (
+    <AppModal visible={visible} onClose={onClose} title={data.id ? 'Edit Staff' : 'Add Staff'}>
+      <Input label="Full Name *" value={f.name || ''} onChangeText={(v) => set('name', v)} />
+      <Text style={styles.label}>Role</Text>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: spacing.md, flexWrap: 'wrap' }}>
+        {STAFF_ROLES.map((r) => (
+          <TouchableOpacity key={r} onPress={() => set('role', r)} style={[styles.chip, f.role === r && styles.chipActive]}>
+            <Text style={[styles.chipText, f.role === r && { color: '#fff' }]}>{r}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <Input label="Designation" value={f.designation || ''} onChangeText={(v) => set('designation', v)} placeholder="e.g. Housekeeping Supervisor" />
+      <Input label="Phone (login)" value={f.phone || ''} onChangeText={(v) => set('phone', v)} keyboardType="phone-pad" maxLength={10} />
+      <Input label="Email (login, optional)" value={f.email || ''} onChangeText={(v) => set('email', v)} keyboardType="email-address" />
+      <Input label="Username (optional)" value={f.username || ''} onChangeText={(v) => set('username', v)} />
+
+      <Text style={styles.label}>Agency</Text>
+      <TouchableOpacity onPress={() => setAgencyPicker(true)} style={styles.selectBox}>
+        <Text style={{ color: f.agencyId ? colors.text : colors.textMuted, fontSize: 14 }}>{agencies.find((a: any) => a.id === f.agencyId)?.name || 'Select agency'}</Text>
+        <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+      </TouchableOpacity>
+
+      <Text style={styles.label}>Zones ({zList.length} selected — none = all)</Text>
+      <TouchableOpacity onPress={() => setZonePicker(true)} style={styles.selectBox}>
+        <Text style={{ color: zList.length ? colors.text : colors.textMuted, fontSize: 13 }}>{zList.length ? zList.join(', ') : 'Tap to select zones'}</Text>
+        <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+      </TouchableOpacity>
+
+      <Text style={styles.label}>Shift</Text>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: spacing.md, flexWrap: 'wrap' }}>
+        {STAFF_SHIFTS.map((s) => (
+          <TouchableOpacity key={s} onPress={() => set('shift', s)} style={[styles.chip, f.shift === s && styles.chipActive]}>
+            <Text style={[styles.chipText, f.shift === s && { color: '#fff' }]}>{s}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <Text style={styles.label}>Status</Text>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: spacing.lg }}>
+        {['Active', 'Inactive'].map((s) => (
+          <TouchableOpacity key={s} onPress={() => set('status', s)} style={[styles.chip, f.status === s && (s === 'Active' ? styles.chipActive : { backgroundColor: colors.danger, borderColor: colors.danger })]}>
+            <Text style={[styles.chipText, f.status === s && { color: '#fff' }]}>{s}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <Button title={data.id ? 'Update Staff' : 'Create Staff'} icon="save" onPress={save} />
+      {data.id && <Button title="Delete Staff" variant="danger" onPress={() => onDelete(data)} style={{ marginTop: spacing.sm }} />}
+
+      <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zones">
+        <ScrollView style={{ maxHeight: 400 }}>
+          {(zones || []).map((z: any) => (
+            <TouchableOpacity key={z.id || z.name} onPress={() => toggleZone(z.name)} style={styles.zoneRow}>
+              <Text style={styles.itemTitle}>{z.name}</Text>
+              {zList.includes(z.name) && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </AppModal>
+      <AppModal visible={agencyPicker} onClose={() => setAgencyPicker(false)} title="Select Agency">
+        <ScrollView style={{ maxHeight: 400 }}>
+          {(agencies || []).map((a: any) => (
+            <TouchableOpacity key={a.id} onPress={() => { set('agencyId', a.id); setAgencyPicker(false) }} style={styles.zoneRow}>
+              <Text style={styles.itemTitle}>{a.name}</Text>
+              {f.agencyId === a.id && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </AppModal>
     </AppModal>
   )
 }
