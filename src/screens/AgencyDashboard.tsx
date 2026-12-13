@@ -68,7 +68,7 @@ export default function AgencyDashboard() {
         api.get('/api/zones').catch(() => ({ zones: [] })),
         api.get('/api/agencies').catch(() => ({ agencies: [] })),
         api.get('/api/notifications').catch(() => ({ notifications: [] })),
-        api.get('/api/attendance').catch(() => ({ records: [] })),
+        api.get('/api/attendance?format=json').catch(() => ({ records: [] })),
       ])
       setComplaints(c.complaints || [])
       setStaff(s.staff || [])
@@ -259,7 +259,7 @@ export default function AgencyDashboard() {
         )}
 
         {tab === 'attendance' && (
-          <AttendanceTab staff={staff} me={me} zones={zones} onDone={() => { showToast('Attendance marked'); load() }} showToast={showToast} />
+          <AttendanceTab staff={myStaff} me={me} zones={zones} onDone={() => { showToast('Attendance marked'); load() }} showToast={showToast} />
         )}
 
         {tab === 'profile' && (
@@ -899,25 +899,45 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
 
 function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
   const [records, setRecords] = useState<any[]>([])
-  const [selStaff, setSelStaff] = useState<any>(null)
-  const [selZone, setSelZone] = useState('')
+  const [selStaffId, setSelStaffId] = useState<number | null>(null)
   const [remarks, setRemarks] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
   const [photoBase64, setPhotoBase64] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [zonePicker, setZonePicker] = useState(false)
   const [location, setLocation] = useState<{ lat: number; lng: number; accuracy: number } | null>(null)
   const [locationError, setLocationError] = useState<string | null>(null)
-  const [retryCount, setRetryCount] = useState(0)
-  const myZones = me.zones.length > 0 ? me.zones : ['All Zones']
 
-  useEffect(() => {
-    api.get('/api/attendance').then((d) => setRecords(d.records || [])).catch(() => {})
-  }, [])
+  // Staff options mirror the web portal's StaffOption shape
+  const staffOptions = (staff || [])
+    .map((s: any) => ({
+      id: Number(s.id ?? s.dbId),
+      name: s.name,
+      zone: staffZones(s)[0] || 'All Zones',
+      phone: s.phone || '',
+      agency: s.agency_name || s.agency || me?.agency || '',
+    }))
+    .filter((s: any) => s.id && s.name)
 
-  const today = new Date().toDateString()
-  const todayRecords = records.filter((r) => new Date(r.marked_at || r.dateTime || r.timestamp).toDateString() === today)
+  const refreshRecords = async () => {
+    const d = await api.get('/api/attendance?format=json').catch(() => ({ records: [] }))
+    setRecords(d.records || [])
+  }
+
+  useEffect(() => { refreshRecords() }, [])
+
+  const todayStr = new Date().toDateString()
+  const isToday = (r: any) => {
+    const t = r.markedAt || r.marked_at || r.dateTime || r.timestamp
+    if (!t) return false
+    const d = new Date(t)
+    return !isNaN(d.getTime()) && d.toDateString() === todayStr
+  }
+  const todayRecords = records.filter(isToday)
+  const markedIds = new Set(todayRecords.map((r: any) => Number(r.staffId)).filter((n: number) => !isNaN(n)))
+  const availableStaff = staffOptions.filter((s: any) => !markedIds.has(s.id))
+  // Auto-select: user's pick if still unmarked, else first unmarked staff
+  const detectedStaff = availableStaff.find((s: any) => s.id === selStaffId) ?? availableStaff[0] ?? null
 
   const getCurrentLocation = async () => {
     try {
@@ -926,22 +946,10 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
         setLocationError('Location permission denied')
         return null
       }
-
-      const loc = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      })
-
-      setLocation({
-        lat: loc.coords.latitude,
-        lng: loc.coords.longitude,
-        accuracy: loc.coords.accuracy || 0,
-      })
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+      setLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy || 0 })
       setLocationError(null)
-      return {
-        lat: loc.coords.latitude,
-        lng: loc.coords.longitude,
-        accuracy: loc.coords.accuracy || 0,
-      }
+      return { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy || 0 }
     } catch (e: any) {
       setLocationError(e.message || 'Failed to get location')
       return null
@@ -965,108 +973,86 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
   }
 
   const mark = async () => {
-    // Validation
-    if (!selStaff) {
-      showToast('Please select a staff member', 'error')
+    if (!detectedStaff) {
+      showToast('All staff already marked today', 'info')
       return
     }
-
-    const zone = selZone || me.zones?.[0] || ''
-    if (!zone) {
-      showToast('Please enter or select a zone', 'error')
-      return
-    }
-
     setSaving(true)
     setLocationError(null)
-
     try {
-      // Get current location
       const loc = await getCurrentLocation()
       const gpsString = loc ? `${loc.lat},${loc.lng}` : ''
       const accuracy = loc ? `${Math.round(loc.accuracy)}m` : ''
 
-      const staffId = selStaff.id || selStaff.dbId
-      if (!staffId) {
-        showToast('Invalid staff selection', 'error')
-        setSaving(false)
-        return
-      }
-
       await api.post('/api/attendance', {
-        staffId: staffId,
-        staffName: selStaff.name,
-        zone: zone,
+        staffId: detectedStaff.id,
+        staffName: detectedStaff.name,
+        zone: detectedStaff.zone || '',
         timestamp: new Date().toISOString(),
         gps: gpsString,
         accuracy: accuracy,
         photo: photoBase64 || undefined,
-        mobile: selStaff.phone || '',
-        agency: me.agency || '',
+        mobile: detectedStaff.phone || '',
+        agency: detectedStaff.agency || me?.agency || '',
         remarks: remarks || 'Daily attendance check-in',
       })
 
-      showToast('Attendance marked successfully')
-      setSelStaff(null)
-      setSelZone('')
+      showToast(`Attendance marked for ${detectedStaff.name}`)
+      setSelStaffId(null)
       setRemarks('')
       setPhoto(null)
       setPhotoBase64(null)
       setLocation(null)
-      setRetryCount(0)
+      await refreshRecords()
       onDone()
-
-      const d = await api.get('/api/attendance').catch(() => ({ records: [] }))
-      setRecords(d.records || [])
     } catch (e: any) {
-      const errorMsg = e.message || 'Failed to mark attendance'
-      showToast(errorMsg, 'error')
-
-      // Retry logic (max 3 retries)
-      if (retryCount < 3) {
-        setRetryCount(retryCount + 1)
-        setTimeout(() => {
-          showToast(`Retrying... (${retryCount + 1}/3)`, 'info')
-          mark()
-        }, 2000)
-      } else {
-        setRetryCount(0)
-      }
+      showToast(e.message || 'Failed to mark attendance', 'error')
     } finally {
       setSaving(false)
     }
   }
+
+  const recordTime = (r: any) => {
+    const t = r.markedAt || r.marked_at || r.timestamp
+    if (t) {
+      const d = new Date(t)
+      if (!isNaN(d.getTime())) return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    }
+    return r.dateTime || ''
+  }
+  const photoFileName = (r: any) => String(r.photoFile || r.photo_url || '').split('/').filter(Boolean).pop() || ''
 
   return (
     <>
       <Card style={{ marginBottom: spacing.md }}>
         <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Mark Attendance</Text>
 
-        {/* Staff Selection */}
+        {/* Staff Selection — auto-selects first unmarked staff */}
         <View style={{ marginBottom: spacing.md }}>
-          <Text style={styles.label}>Select Staff Member *</Text>
-          <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.selectBox}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              {selStaff && (
-                <View style={[styles.avatar, { width: 32, height: 32, marginRight: 10 }]}>
-                  <Text style={styles.avatarText}>{(selStaff.name || 'U').slice(0, 2).toUpperCase()}</Text>
-                </View>
+          <Text style={styles.label}>Attendance For</Text>
+          <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.selectBox} disabled={!availableStaff.length}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              {detectedStaff ? (
+                <>
+                  <View style={[styles.avatar, { width: 32, height: 32, marginRight: 10 }]}>
+                    <Text style={styles.avatarText}>{(detectedStaff.name || 'U').slice(0, 2).toUpperCase()}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{detectedStaff.name}</Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 1 }}>{detectedStaff.zone}{detectedStaff.agency ? ` • ${detectedStaff.agency}` : ''}</Text>
+                  </View>
+                </>
+              ) : (
+                <Text style={{ color: colors.textMuted, fontSize: 14, flex: 1 }}>All staff marked today</Text>
               )}
-              <Text style={{ color: selStaff ? colors.text : colors.textMuted, fontSize: 14 }}>
-                {selStaff ? selStaff.name : 'Select staff member'}
-              </Text>
             </View>
-            <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+            {availableStaff.length > 0 && <Ionicons name="chevron-down" size={16} color={colors.textMuted} />}
           </TouchableOpacity>
-        </View>
-
-        {/* Zone Selection */}
-        <View style={{ marginBottom: spacing.md }}>
-          <Text style={styles.label}>Operational Zone *</Text>
-          <TouchableOpacity onPress={() => setZonePicker(true)} style={styles.selectBox}>
-            <Text style={{ color: selZone ? colors.text : colors.textMuted, fontSize: 14 }}>{selZone || 'Select zone'}</Text>
-            <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
+          {markedIds.size > 0 && availableStaff.length > 0 && (
+            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: -spacing.sm, marginBottom: spacing.sm }}>
+              {markedIds.size} staff already marked today — auto-skipped.
+            </Text>
+          )}
         </View>
 
         {/* Remarks */}
@@ -1098,7 +1084,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
           <View style={[styles.locationStatus, { backgroundColor: colors.infoBg, borderColor: colors.info }]}>
             <Ionicons name="information-circle" size={16} color={colors.info} />
             <Text style={[styles.locationStatusText, { color: colors.info }]}>
-              Location will be captured on submit
+              Location captured on submit
             </Text>
           </View>
         )}
@@ -1128,61 +1114,69 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
         </View>
 
         {/* Submit Button */}
-        <Button title="Mark Present" icon="checkmark" loading={saving} onPress={mark} />
+        <Button
+          title={detectedStaff ? `Mark Attendance — ${detectedStaff.name.split(' ')[0]}` : 'All Staff Marked'}
+          icon="checkmark"
+          loading={saving}
+          disabled={!detectedStaff}
+          onPress={mark}
+        />
       </Card>
 
       {/* Today's Records */}
       <Card>
         <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Today's Records ({todayRecords.length})</Text>
-        {todayRecords.map((r: any, i: number) => (
-          <View key={r.id || i} style={styles.attendanceRecord}>
-            <View style={[styles.avatar, { backgroundColor: colors.successBg }]}>
-              <Ionicons name="checkmark" size={16} color={colors.success} />
+        {todayRecords.map((r: any, i: number) => {
+          const pf = photoFileName(r)
+          return (
+            <View key={r.id || i} style={styles.attendanceRecord}>
+              {pf ? (
+                <Image source={{ uri: photoUrl(pf) || undefined }} style={{ width: 40, height: 40, borderRadius: 20 }} resizeMode="cover" />
+              ) : (
+                <View style={[styles.avatar, { backgroundColor: colors.successBg }]}>
+                  <Ionicons name="checkmark" size={16} color={colors.success} />
+                </View>
+              )}
+              <View style={{ flex: 1, marginLeft: spacing.md }}>
+                <Text style={styles.itemTitle}>{r.staffName || r.staff_name}</Text>
+                <Text style={styles.itemSub}>{[r.zone, recordTime(r)].filter(Boolean).join(' • ')}</Text>
+                {(r.accuracy || r.remarks || r.mobile) ? (
+                  <Text style={styles.itemSub} numberOfLines={1}>
+                    {[r.accuracy && `GPS ±${r.accuracy}`, r.mobile, r.remarks && r.remarks !== 'Daily attendance check-in' ? r.remarks : ''].filter(Boolean).join(' • ')}
+                  </Text>
+                ) : null}
+              </View>
+              {pf ? <Ionicons name="image" size={18} color={colors.primary} /> : null}
             </View>
-            <View style={{ flex: 1, marginLeft: spacing.md }}>
-              <Text style={styles.itemTitle}>{r.staff_name || r.staffName}</Text>
-              <Text style={styles.itemSub}>{r.zone} • {r.marked_at ? new Date(r.marked_at).toLocaleTimeString() : ''}</Text>
-            </View>
-            {r.photo_url && <Ionicons name="image" size={18} color={colors.primary} />}
-          </View>
-        ))}
+          )
+        })}
         {!todayRecords.length && <EmptyState icon="calendar-outline" title="No attendance today" />}
       </Card>
 
-      {/* Staff Picker Modal */}
+      {/* Staff Picker Modal — only unmarked staff */}
       <AppModal visible={pickerOpen} onClose={() => setPickerOpen(false)} title="Select Staff">
         <ScrollView style={{ maxHeight: 400 }}>
-          {staff.map((s: any) => (
-            <TouchableOpacity key={s.id} onPress={() => { setSelStaff(s); setPickerOpen(false) }} style={styles.zoneRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {availableStaff.map((s: any) => (
+            <TouchableOpacity key={s.id} onPress={() => { setSelStaffId(s.id); setPickerOpen(false) }} style={styles.zoneRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
                 <View style={[styles.avatar, { width: 36, height: 36, marginRight: 12 }]}>
                   <Text style={styles.avatarText}>{(s.name || 'U').slice(0, 2).toUpperCase()}</Text>
                 </View>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.itemTitle}>{s.name}</Text>
-                  <Text style={styles.itemSub}>{s.designation || s.role} • {s.phone}</Text>
+                  <Text style={styles.itemSub}>{s.zone}{s.agency ? ` • ${s.agency}` : ''}</Text>
                 </View>
               </View>
-              {selStaff?.id === s.id && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+              {detectedStaff?.id === s.id && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
             </TouchableOpacity>
           ))}
-        </ScrollView>
-      </AppModal>
-
-      {/* Zone Picker Modal */}
-      <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zone">
-        <ScrollView style={{ maxHeight: 300 }}>
-          {myZones.map((z: string) => (
-            <TouchableOpacity key={z} onPress={() => { setSelZone(z); setZonePicker(false) }} style={styles.zoneRow}>
-              <Text style={styles.itemTitle}>{z}</Text>
-              {selZone === z && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
-            </TouchableOpacity>
-          ))}
+          {!availableStaff.length && <EmptyState icon="checkmark-done-outline" title="All staff marked today" />}
         </ScrollView>
       </AppModal>
     </>
   )
 }
+
 
 const styles = StyleSheet.create({
   greeting: { fontSize: 18, fontWeight: '600', color: colors.text },

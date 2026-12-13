@@ -15,7 +15,7 @@ export function LoadingScreen() {
       />
       <View style={styles.dim} pointerEvents="none" />
       <View style={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <View style={styles.brand}>
+        <View style={[styles.brand, { position: 'absolute', top: insets.top + 24, left: 0, right: 0 }]}>
           <View style={styles.header}>
             <Image source={require('../../assets/bm360_logo.png')} style={styles.logo} resizeMode="contain" />
             <Text style={styles.subtitle}>BHARAT MANDAPAM</Text>
@@ -29,7 +29,7 @@ export function LoadingScreen() {
           </View>
         </View>
         <View style={styles.spinnerWrap}>
-          <ModernLoader size={110} logoSize={44} />
+          <ModernLoader size={120} logoSize={48} />
         </View>
       </View>
     </View>
@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(10, 22, 40, 0.6)',
   },
   content: {
-    flex: 1, alignItems: 'center', justifyContent: 'space-between',
+    flex: 1, alignItems: 'center', justifyContent: 'center',
   },
   brand: {
     alignItems: 'center',
@@ -73,6 +73,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 10,
   },
   spinnerWrap: {
-    marginBottom: 60,
+    alignItems: 'center', justifyContent: 'center',
   },
 })
