@@ -1203,7 +1203,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) 
               )}
               <View style={{ flex: 1, marginLeft: spacing.md }}>
                 <Text style={styles.itemTitle}>{r.staffName || r.staff_name}</Text>
-                <Text style={styles.itemSub}>{[r.zone, recordTime(r)].filter(Boolean).join(' • ')}</Text>
+                <Text style={styles.itemSub}>{[r.zone, recordTime(r), r.gps].filter(Boolean).join(' • ')}</Text>
                 {(r.accuracy || r.remarks || r.mobile) ? (
                   <Text style={styles.itemSub} numberOfLines={1}>
                     {[r.accuracy && `GPS ±${r.accuracy}`, r.mobile, r.remarks && r.remarks !== 'Daily attendance check-in' ? r.remarks : ''].filter(Boolean).join(' • ')}
