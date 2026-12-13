@@ -85,7 +85,7 @@ export default function AgencyDashboard() {
         const zList = staffZones(st)
         setMyZones(zList)
         setMe({
-          name: st.name, role: roleLabel, agency: st.agency_name || '', agencyId: st.agency_id ?? null, zones: zList,
+          name: st.name, role: roleLabel, agency: st.agency_name || '', agencyId: st.agency_id ?? null, zones: zList, staffId: st.id,
         })
         setCurrentZone(zList.length ? zList[0] : 'All Zones')
       } else if (session?.role && session.role !== 'User') {
@@ -258,7 +258,7 @@ export default function AgencyDashboard() {
         )}
 
         {tab === 'attendance' && (
-          <AttendanceTab staff={myStaff} me={me} zones={zones} onDone={() => { showToast('Attendance marked'); load() }} showToast={showToast} />
+          <AttendanceTab staff={myStaff} me={me} zones={zones} canManage={canManage} onDone={() => { showToast('Attendance marked'); load() }} showToast={showToast} />
         )}
 
         {tab === 'profile' && (
@@ -896,7 +896,7 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
   )
 }
 
-function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
+function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) {
   const [records, setRecords] = useState<any[]>([])
   const [selStaffId, setSelStaffId] = useState<number | null>(null)
   const [remarks, setRemarks] = useState('')
@@ -904,6 +904,10 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
   const [photoBase64, setPhotoBase64] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [editRecord, setEditRecord] = useState<any>(null)
+  const [editRemarks, setEditRemarks] = useState('')
+  const [editZone, setEditZone] = useState('')
+  const [editSaving, setEditSaving] = useState(false)
   const [location, setLocation] = useState<{ lat: number; lng: number; accuracy: number } | null>(null)
   const [locationError, setLocationError] = useState<string | null>(null)
 
@@ -941,10 +945,15 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
     return agOk && znOk
   })
   const todayRecords = scopedRecords.filter(isToday)
+  const selfStaff = staffOptions.find((s: any) => s.id === Number(me?.staffId)) || null
+  const selfRecord = todayRecords.find((r: any) => Number(r.staffId) === Number(me?.staffId)) || null
   const markedIds = new Set(todayRecords.map((r: any) => Number(r.staffId)).filter((n: number) => !isNaN(n)))
   const availableStaff = staffOptions.filter((s: any) => !markedIds.has(s.id))
-  // Auto-select: user's pick if still unmarked, else first unmarked staff
-  const detectedStaff = availableStaff.find((s: any) => s.id === selStaffId) ?? availableStaff[0] ?? null
+  // Individuals mark only themselves; manager/admin pick from unmarked staff
+  const isSelfOnly = !canManage
+  const detectedStaff = isSelfOnly
+    ? selfStaff
+    : (availableStaff.find((s: any) => s.id === selStaffId) ?? availableStaff[0] ?? null)
 
   const getCurrentLocation = async () => {
     try {
@@ -981,7 +990,11 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
 
   const mark = async () => {
     if (!detectedStaff) {
-      showToast('All staff already marked today', 'info')
+      showToast(isSelfOnly ? 'Your attendance is already marked today' : 'All staff already marked today', 'info')
+      return
+    }
+    if (isSelfOnly && selfRecord) {
+      showToast('Your attendance is already marked today', 'info')
       return
     }
     setSaving(true)
@@ -1019,6 +1032,25 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
     }
   }
 
+  const saveEdit = async () => {
+    if (!editRecord?.id) return
+    setEditSaving(true)
+    try {
+      await api.patch('/api/attendance', {
+        id: editRecord.id,
+        remarks: editRemarks,
+        ...(editZone && editZone !== editRecord.zone ? { zone: editZone } : {}),
+      })
+      showToast('Attendance updated')
+      setEditRecord(null)
+      await refreshRecords()
+    } catch (e: any) {
+      showToast(e.message || 'Update failed', 'error')
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
   const recordTime = (r: any) => {
     const t = r.markedAt || r.marked_at || r.timestamp
     if (t) {
@@ -1034,32 +1066,55 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
       <Card style={{ marginBottom: spacing.md }}>
         <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Mark Attendance</Text>
 
-        {/* Staff Selection — auto-selects first unmarked staff */}
+        {/* Staff Selection — self-only users see their own card; manager/admin pick staff */}
         <View style={{ marginBottom: spacing.md }}>
-          <Text style={styles.label}>Attendance For</Text>
-          <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.selectBox} disabled={!availableStaff.length}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-              {detectedStaff ? (
-                <>
+          <Text style={styles.label}>{isSelfOnly ? 'Your Attendance' : 'Attendance For'}</Text>
+          {isSelfOnly ? (
+            <View style={styles.selectBox}>
+              {selfStaff ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
                   <View style={[styles.avatar, { width: 32, height: 32, marginRight: 10 }]}>
-                    <Text style={styles.avatarText}>{(detectedStaff.name || 'U').slice(0, 2).toUpperCase()}</Text>
+                    <Text style={styles.avatarText}>{(selfStaff.name || 'U').slice(0, 2).toUpperCase()}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{detectedStaff.name}</Text>
-                    <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 1 }}>{detectedStaff.zone}{detectedStaff.agency ? ` • ${detectedStaff.agency}` : ''}</Text>
+                    <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{selfStaff.name}</Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 1 }}>{selfStaff.zone}{selfStaff.agency ? ` • ${selfStaff.agency}` : ''}</Text>
                   </View>
-                </>
+                </View>
               ) : (
-                <Text style={{ color: colors.textMuted, fontSize: 14, flex: 1 }}>All staff marked today</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 14, flex: 1 }}>Your staff profile not found</Text>
               )}
+              {selfRecord && <Ionicons name="checkmark-circle" size={18} color={colors.success} />}
             </View>
-            {availableStaff.length > 0 && <Ionicons name="chevron-down" size={16} color={colors.textMuted} />}
-          </TouchableOpacity>
-          {markedIds.size > 0 && availableStaff.length > 0 && (
+          ) : (
+            <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.selectBox} disabled={!availableStaff.length}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                {detectedStaff ? (
+                  <>
+                    <View style={[styles.avatar, { width: 32, height: 32, marginRight: 10 }]}>
+                      <Text style={styles.avatarText}>{(detectedStaff.name || 'U').slice(0, 2).toUpperCase()}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{detectedStaff.name}</Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 1 }}>{detectedStaff.zone}{detectedStaff.agency ? ` • ${detectedStaff.agency}` : ''}</Text>
+                    </View>
+                  </>
+                ) : (
+                  <Text style={{ color: colors.textMuted, fontSize: 14, flex: 1 }}>All staff marked today</Text>
+                )}
+              </View>
+              {availableStaff.length > 0 && <Ionicons name="chevron-down" size={16} color={colors.textMuted} />}
+            </TouchableOpacity>
+          )}
+          {selfRecord ? (
+            <Text style={{ fontSize: 11, color: colors.success, marginTop: -spacing.sm, marginBottom: spacing.sm, fontWeight: '600' }}>
+              Marked today at {recordTime(selfRecord)}
+            </Text>
+          ) : markedIds.size > 0 && availableStaff.length > 0 && !isSelfOnly ? (
             <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: -spacing.sm, marginBottom: spacing.sm }}>
               {markedIds.size} staff already marked today — auto-skipped.
             </Text>
-          )}
+          ) : null}
         </View>
 
         {/* Remarks */}
@@ -1122,10 +1177,12 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
 
         {/* Submit Button */}
         <Button
-          title={detectedStaff ? `Mark Attendance — ${detectedStaff.name.split(' ')[0]}` : 'All Staff Marked'}
+          title={isSelfOnly
+            ? (selfRecord ? 'Attendance Marked' : 'Mark My Attendance')
+            : (detectedStaff ? `Mark Attendance — ${detectedStaff.name.split(' ')[0]}` : 'All Staff Marked')}
           icon="checkmark"
           loading={saving}
-          disabled={!detectedStaff}
+          disabled={!detectedStaff || (isSelfOnly && !!selfRecord)}
           onPress={mark}
         />
       </Card>
@@ -1153,12 +1210,28 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
                   </Text>
                 ) : null}
               </View>
+              {canManage && (
+                <TouchableOpacity onPress={() => { setEditRecord(r); setEditRemarks(r.remarks || ''); setEditZone(r.zone || '') }} style={{ marginLeft: spacing.sm, padding: 4 }}>
+                  <Ionicons name="create-outline" size={18} color={colors.primary} />
+                </TouchableOpacity>
+              )}
               {pf ? <Ionicons name="image" size={18} color={colors.primary} /> : null}
             </View>
           )
         })}
         {!todayRecords.length && <EmptyState icon="calendar-outline" title="No attendance today" />}
       </Card>
+
+      {/* Edit Attendance Modal — manager/admin only */}
+      <AppModal visible={!!editRecord} onClose={() => setEditRecord(null)} title="Edit Attendance">
+        <Text style={styles.label}>Staff Member</Text>
+        <Text style={[styles.itemTitle, { marginBottom: spacing.md }]}>{editRecord?.staffName || editRecord?.staff_name}</Text>
+        <Text style={styles.label}>Zone</Text>
+        <TextInput value={editZone} onChangeText={setEditZone} placeholder="Zone" placeholderTextColor={colors.textMuted} style={styles.textInput} />
+        <Text style={[styles.label, { marginTop: spacing.md }]}>Remarks</Text>
+        <TextInput value={editRemarks} onChangeText={setEditRemarks} placeholder="Remarks" placeholderTextColor={colors.textMuted} style={styles.textInput} multiline />
+        <Button title="Save Changes" icon="save-outline" loading={editSaving} onPress={saveEdit} style={{ marginTop: spacing.md }} />
+      </AppModal>
 
       {/* Staff Picker Modal — only unmarked staff */}
       <AppModal visible={pickerOpen} onClose={() => setPickerOpen(false)} title="Select Staff">
