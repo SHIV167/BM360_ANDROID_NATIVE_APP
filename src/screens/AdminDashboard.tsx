@@ -159,13 +159,13 @@ export default function AdminDashboard() {
             || existing.find((x: any) => x.agency_id === data.id && x.name === s.name)
           try {
             if (dup) {
-              await api.patch('/api/staff', { id: dup.id, name: s.name, role: s.role, designation: s.designation, phone: s.phone, zones: data.zones || [], shift: dup.shift || 'No Shift', status: dup.status || 'Active', agencyId: data.id, reportingSupervisorId: reportingId })
+              await api.patch('/api/staff', { id: dup.id, name: s.name, role: s.role, designation: s.designation, phone: s.phone, ...(s.email ? { email: s.email } : {}), zones: data.zones || [], shift: dup.shift || 'No Shift', status: dup.status || 'Active', agencyId: data.id, reportingSupervisorId: reportingId })
               const sid = dup.id
               if (s.role === 'Manager') managerId = sid
               if (s.role === 'Supervisor' && !supervisorId) supervisorId = sid
               continue
             }
-            const r = await api.post('/api/staff', { agencyId: data.id, name: s.name, role: s.role, designation: s.designation, phone: s.phone, zones: data.zones || [], shift: 'No Shift', status: 'Active', reportingSupervisorId: reportingId })
+            const r = await api.post('/api/staff', { agencyId: data.id, name: s.name, role: s.role, designation: s.designation, phone: s.phone, email: s.email || '', zones: data.zones || [], shift: 'No Shift', status: 'Active', reportingSupervisorId: reportingId })
             const sid = r?.staff?.id || r?.id
             if (s.role === 'Manager' && sid) managerId = sid
             if (s.role === 'Supervisor' && sid && !supervisorId) supervisorId = sid
@@ -202,7 +202,7 @@ export default function AdminDashboard() {
 
   const toggleStaffStatus = async (s: any) => {
     const status = s.status === 'Active' ? 'Inactive' : 'Active'
-    await api.patch('/api/staff', { id: s.id, name: s.name, role: s.role, designation: s.designation, phone: s.phone, zones: s.zones || [], shift: s.shift || 'No Shift', status, agencyId: s.agency_id })
+    await api.patch('/api/staff', { id: s.id, name: s.name, role: s.role, designation: s.designation, phone: s.phone, email: s.email, zones: s.zones || [], shift: s.shift || 'No Shift', status, agencyId: s.agency_id })
     showToast(`Staff ${status.toLowerCase()}`); load()
   }
 
@@ -213,7 +213,7 @@ export default function AdminDashboard() {
   const dirItems = dirSub === 'agencies' ? agencies : dirSub === 'staff' ? staff : officials
   const dirFiltered = dirItems.filter((x: any) => {
     const q = dirSearch.toLowerCase()
-    return !q || (x.name || '').toLowerCase().includes(q) || (x.phone || '').includes(q) || (x.agency_name || x.contact_person || '').toLowerCase().includes(q)
+    return !q || (x.name || '').toLowerCase().includes(q) || (x.phone || '').includes(q) || (x.email || '').toLowerCase().includes(q) || (x.agency_name || x.contact_person || '').toLowerCase().includes(q)
   })
 
   return (
@@ -320,7 +320,7 @@ export default function AdminDashboard() {
                 <View style={styles.avatar}><Text style={styles.avatarText}>{(s.name || '?')[0]}</Text></View>
                 <View style={{ flex: 1, marginLeft: spacing.md }}>
                   <Text style={styles.itemTitle}>{s.name}</Text>
-                  <Text style={styles.itemSub}>{s.role} • {s.designation || '—'} • {s.phone || '—'}</Text>
+                  <Text style={styles.itemSub}>{s.role} • {s.designation || '—'} • {s.phone || '—'}{s.email ? ` • ${s.email}` : ''}</Text>
                   <Text style={styles.itemSub}>{s.agency_name || '—'} • {(Array.isArray(s.zones) ? s.zones : []).slice(0, 2).join(', ') || 'All zones'}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 6 }}>
@@ -720,16 +720,17 @@ function AgencyFormModal({ data, zones, visible, onClose, onSave }: any) {
   const [f, setF] = useState<any>({})
   const [managerName, setManagerName] = useState('')
   const [managerPhone, setManagerPhone] = useState('')
-  const [sup1, setSup1] = useState({ name: '', phone: '' })
-  const [fs1, setFs1] = useState({ name: '', phone: '' })
+  const [managerEmail, setManagerEmail] = useState('')
+  const [sup1, setSup1] = useState({ name: '', phone: '', email: '' })
+  const [fs1, setFs1] = useState({ name: '', phone: '', email: '' })
   const [zonePicker, setZonePicker] = useState(false)
   const [svcPicker, setSvcPicker] = useState(false)
 
   useEffect(() => {
     if (data) {
       setF({ ...data })
-      setManagerName(''); setManagerPhone('')
-      setSup1({ name: '', phone: '' }); setFs1({ name: '', phone: '' })
+      setManagerName(''); setManagerPhone(''); setManagerEmail('')
+      setSup1({ name: '', phone: '', email: '' }); setFs1({ name: '', phone: '', email: '' })
     }
   }, [data])
 
@@ -743,9 +744,9 @@ function AgencyFormModal({ data, zones, visible, onClose, onSave }: any) {
     const staff = []
     const mgrPh = managerPhone.trim() || f.phone?.trim() || ''
     const mgrNm = managerName.trim() || f.contactPerson?.trim() || 'Agency Manager'
-    if (mgrNm || mgrPh) staff.push({ name: mgrNm, role: 'Manager', designation: 'Agency Manager', phone: mgrPh })
-    if (sup1.name.trim()) staff.push({ name: sup1.name.trim(), role: 'Supervisor', designation: 'Housekeeping Supervisor', phone: sup1.phone.trim() })
-    if (fs1.name.trim()) staff.push({ name: fs1.name.trim(), role: 'Field Staff', designation: 'Housekeeping Field Staff', phone: fs1.phone.trim() })
+    if (mgrNm || mgrPh) staff.push({ name: mgrNm, role: 'Manager', designation: 'Agency Manager', phone: mgrPh, email: managerEmail.trim() })
+    if (sup1.name.trim()) staff.push({ name: sup1.name.trim(), role: 'Supervisor', designation: 'Housekeeping Supervisor', phone: sup1.phone.trim(), email: sup1.email.trim() })
+    if (fs1.name.trim()) staff.push({ name: fs1.name.trim(), role: 'Field Staff', designation: 'Housekeeping Field Staff', phone: fs1.phone.trim(), email: fs1.email.trim() })
     onSave({ ...f, staff })
   }
 
@@ -771,15 +772,20 @@ function AgencyFormModal({ data, zones, visible, onClose, onSave }: any) {
 
       <Text style={[styles.label, { marginTop: spacing.md }]}>Agency Team (login via mobile OTP)</Text>
       <Input label="Manager Name" value={managerName} onChangeText={setManagerName} placeholder="Agency manager" />
-      <Input label="Manager Mobile" value={managerPhone} onChangeText={setManagerPhone} placeholder="10-digit mobile" keyboardType="phone-pad" maxLength={10} />
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <View style={{ flex: 1 }}><Input label="Manager Mobile" value={managerPhone} onChangeText={setManagerPhone} placeholder="10-digit mobile" keyboardType="phone-pad" maxLength={10} /></View>
+        <View style={{ flex: 1 }}><Input label="Manager Email (optional)" value={managerEmail} onChangeText={setManagerEmail} placeholder="name@email.com" keyboardType="email-address" /></View>
+      </View>
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <View style={{ flex: 1 }}><Input label="Supervisor" value={sup1.name} onChangeText={(v) => setSup1({ ...sup1, name: v })} placeholder="Name" /></View>
         <View style={{ flex: 1 }}><Input label="Mobile" value={sup1.phone} onChangeText={(v) => setSup1({ ...sup1, phone: v })} placeholder="10-digit" keyboardType="phone-pad" maxLength={10} /></View>
       </View>
+      <Input label="Supervisor Email (optional)" value={sup1.email} onChangeText={(v) => setSup1({ ...sup1, email: v })} placeholder="supervisor@email.com" keyboardType="email-address" />
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
         <View style={{ flex: 1 }}><Input label="Field Staff" value={fs1.name} onChangeText={(v) => setFs1({ ...fs1, name: v })} placeholder="Name" /></View>
         <View style={{ flex: 1 }}><Input label="Mobile" value={fs1.phone} onChangeText={(v) => setFs1({ ...fs1, phone: v })} placeholder="10-digit" keyboardType="phone-pad" maxLength={10} /></View>
       </View>
+      <Input label="Field Staff Email (optional)" value={fs1.email} onChangeText={(v) => setFs1({ ...fs1, email: v })} placeholder="staff@email.com" keyboardType="email-address" />
 
       <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
         <Button title={data.id ? 'Update' : 'Create Agency'} icon="save" onPress={save} style={{ flex: 1 }} />

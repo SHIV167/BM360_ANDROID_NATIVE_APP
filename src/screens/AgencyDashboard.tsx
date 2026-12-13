@@ -13,6 +13,7 @@ import { api, photoUrl, uriToDataUrl } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
 import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
+import { pickStaffMatch, resolveStaffRoleLabel, staffZones } from '../lib/staff'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 
@@ -39,7 +40,8 @@ export default function AgencyDashboard() {
   const [agencies, setAgencies] = useState<any[]>([])
   const [notifications, setNotifications] = useState<any[]>([])
   const [attendance, setAttendance] = useState<any[]>([])
-  const [me, setMe] = useState<any>({ name: session?.name || '', role: 'Agency Manager', agency: '', agencyId: session?.agencyId ?? null, zones: [] as string[] })
+  const sessionRoleLabel = ['Agency Manager', 'Agency Supervisor', 'Field Staff'].includes(session?.role || '') ? session?.role : 'Field Staff'
+  const [me, setMe] = useState<any>({ name: session?.name || '', role: sessionRoleLabel, agency: '', agencyId: session?.agencyId ?? null, zones: [] as string[] })
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null)
   const [detail, setDetail] = useState<any>(null)
   const [showForm, setShowForm] = useState(false)
@@ -48,9 +50,6 @@ export default function AgencyDashboard() {
   const [myZones, setMyZones] = useState<string[]>([])
   const [currentZone, setCurrentZone] = useState('')
   const [dateFilter, setDateFilter] = useState('Last 7 Days')
-  const [zonePicker, setZonePicker] = useState(false)
-  const [showQRScanner, setShowQRScanner] = useState(false)
-  const [qrScannedZone, setQrScannedZone] = useState('')
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => setToast({ msg, type })
 
@@ -78,26 +77,20 @@ export default function AgencyDashboard() {
       setNotifications(n.notifications || [])
       setAttendance(at.records || [])
 
-      // Resolve logged-in staff profile (role detection like web)
-      const sessionPhoneDigits = String(session?.uid || '').replace(/\D/g, '').slice(-10)
-      const myStaff = (s.staff || []).filter((x: any) =>
-        String(x.phone || '').replace(/\D/g, '').slice(-10) === sessionPhoneDigits)
-      const st = myStaff[0]
+      // Resolve logged-in staff profile — same matching & role logic as the web portal
+      const staffList = s.staff || []
+      const st = (session?.staffId != null ? staffList.find((x: any) => x.id === session.staffId) : null) || pickStaffMatch(staffList, session?.uid || '')
       if (st) {
-        // Check for supervisor first, then manager, else field staff (check role field first)
-        const isSupervisor = /supervisor/i.test(st.role || '') || /supervisor/i.test(st.designation || '')
-        let isMgr = !isSupervisor && (/manager/i.test(st.role || '') || /manager/i.test(st.designation || ''))
-        if (!isMgr && !isSupervisor && st.agency_id != null) {
-          const ag = (a.agencies || []).find((x: any) => x.id === st.agency_id)
-          if (ag?.contact_person && ag.contact_person.trim().toLowerCase() === (st.name || '').trim().toLowerCase()) isMgr = true
-        }
-        const roleLabel = isSupervisor ? 'Agency Supervisor' : isMgr ? 'Agency Manager' : 'Field Staff'
-        const zList = Array.isArray(st.zones) ? st.zones : String(st.zones || '').split(',').map((x: string) => x.trim()).filter(Boolean)
+        const roleLabel = resolveStaffRoleLabel(st, a.agencies || [])
+        const zList = staffZones(st)
         setMyZones(zList)
         setMe({
           name: st.name, role: roleLabel, agency: st.agency_name || '', agencyId: st.agency_id ?? null, zones: zList,
         })
         setCurrentZone(zList.length ? zList[0] : 'All Zones')
+      } else if (session?.role && session.role !== 'User') {
+        // No staff record matched — trust the role resolved at login
+        setMe((p: any) => ({ ...p, role: session.role }))
       }
     } catch {} finally { setLoading(false); setRefreshing(false) }
   }, [session])
@@ -198,19 +191,6 @@ export default function AgencyDashboard() {
           <Text style={styles.userRole}>{me.role}</Text>
         </Card>
 
-        {/* Zone selector */}
-        <Card style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md }}>
-          <View>
-            <Text style={styles.label}>Operational Zone</Text>
-            <Text style={styles.zoneText}>{currentZone}</Text>
-            <Text style={styles.zoneStatus}>Active</Text>
-          </View>
-          <Button title="Change Zone" variant="outline" onPress={() => setZonePicker(true)} style={{ height: 36 }} />
-        </Card>
-
-        {/* QR Scan button */}
-        <Button title="Scan Zone QR" icon="qr-code-outline" variant="outline" onPress={() => setShowQRScanner(true)} style={{ marginBottom: spacing.md }} />
-
         {tab === 'complaints' && (
           <>
             {/* Complaint Management section */}
@@ -234,23 +214,24 @@ export default function AgencyDashboard() {
               ))}
             </ScrollView>
 
-            {/* Summary cards */}
+            {/* Summary cards — tap to filter the complaint list */}
             <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
-              <Card style={{ flex: 1, padding: spacing.md }}>
-                <Text style={styles.summaryLabel}>All</Text>
-                <Text style={styles.summaryValue}>{myComplaints.length}</Text>
-                <Text style={styles.summarySub}>Total Complaints</Text>
-              </Card>
-              <Card style={{ flex: 1, padding: spacing.md }}>
-                <Text style={styles.summaryLabel}>Needs Action</Text>
-                <Text style={styles.summaryValue}>{pending.length}</Text>
-                <Text style={styles.summarySub}>Pending Complaints</Text>
-              </Card>
-              <Card style={{ flex: 1, padding: spacing.md }}>
-                <Text style={styles.summaryLabel}>Resolved</Text>
-                <Text style={styles.summaryValue}>{completed.length}</Text>
-                <Text style={styles.summarySub}>Completed Complaints</Text>
-              </Card>
+              {([
+                { key: 'All', label: 'All', value: myComplaints.length, sub: 'Total Complaints' },
+                { key: 'Pending', label: 'Needs Action', value: pending.length, sub: 'Pending Complaints' },
+                { key: 'Completed', label: 'Resolved', value: completed.length, sub: 'Completed Complaints' },
+              ] as const).map((s) => {
+                const active = statusFilter === s.key
+                return (
+                  <TouchableOpacity key={s.key} style={{ flex: 1 }} onPress={() => setStatusFilter(s.key)} activeOpacity={0.8}>
+                    <Card style={{ padding: spacing.md, borderWidth: 1.5, borderColor: active ? colors.primary : colors.border }}>
+                      <Text style={styles.summaryLabel}>{s.label}</Text>
+                      <Text style={styles.summaryValue}>{s.value}</Text>
+                      <Text style={styles.summarySub}>{s.sub}</Text>
+                    </Card>
+                  </TouchableOpacity>
+                )
+              })}
             </View>
 
             {/* All Complaints */}
@@ -343,33 +324,6 @@ export default function AgencyDashboard() {
         onCreated={() => { setShowForm(false); showToast('Complaint registered'); load() }}
         showToast={showToast}
       />
-      {/* Zone picker */}
-      <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zone">
-        <ScrollView style={{ maxHeight: 400 }}>
-          {me.zones.map((z: string) => (
-            <TouchableOpacity key={z} onPress={() => { setCurrentZone(z); setZonePicker(false) }} style={styles.zoneRow}>
-              <Text style={styles.itemTitle}>{z}</Text>
-              {currentZone === z && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
-            </TouchableOpacity>
-          ))}
-          {!me.zones.length && <Text style={styles.itemSub}>All Zones</Text>}
-        </ScrollView>
-      </AppModal>
-
-      {/* QR Scanner Modal */}
-      <Modal visible={showQRScanner} animationType="slide" onRequestClose={() => setShowQRScanner(false)}>
-        <QRScanner
-          onScan={(data) => {
-            // QR code contains zone name or URL
-            const zoneName = data.includes('zone=') ? data.split('zone=')[1] : data
-            setQrScannedZone(zoneName)
-            setCurrentZone(zoneName)
-            setShowQRScanner(false)
-            showToast(`Zone set to ${zoneName}`)
-          }}
-          onClose={() => setShowQRScanner(false)}
-        />
-      </Modal>
     </DashboardShell>
   )
 }

@@ -1,14 +1,10 @@
-import React, { useEffect } from 'react'
-import { View, Image, StyleSheet, ActivityIndicator, Text } from 'react-native'
+import React from 'react'
+import { View, Image, StyleSheet, Text } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ModernLoader } from './ModernLoader'
 
-export function LoadingScreen({ onComplete }: { onComplete: () => void }) {
+export function LoadingScreen() {
   const insets = useSafeAreaInsets()
-
-  useEffect(() => {
-    const t = setTimeout(onComplete, 3000)
-    return () => clearTimeout(t)
-  }, [onComplete])
 
   return (
     <View style={styles.container}>
@@ -33,7 +29,7 @@ export function LoadingScreen({ onComplete }: { onComplete: () => void }) {
           </View>
         </View>
         <View style={styles.spinnerWrap}>
-          <ActivityIndicator size="large" color="#FFFFFF" />
+          <ModernLoader size={110} logoSize={44} />
         </View>
       </View>
     </View>

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import { api, setToken, getToken } from './api'
+import { pickStaffMatch, resolveStaffRoleLabel } from './staff'
 import * as LocalAuthentication from 'expo-local-authentication'
 import * as SecureStore from 'expo-secure-store'
 
@@ -43,24 +44,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (me?.ok && me.user) {
         let userRole = me.user.role
         let staffId: number | undefined, agencyId: number | null = null
-        // Try to get staff details to determine correct role
+        // Resolve staff record the same way the web portal does (username/email/phone)
         try {
-          const sd = await api.get('/api/staff', true)
-          const isEmail = me.user.uid?.includes('@')
-          const match = (sd.staff || []).find((s: any) => {
-            if (isEmail) return String(s.email || '').toLowerCase() === String(me.user.uid || '').toLowerCase()
-            const digits = String(me.user.uid || '').replace(/\D/g, '')
-            return String(s.phone || '').replace(/\D/g, '').slice(-10) === digits.slice(-10)
-          })
+          const [sd, ad] = await Promise.all([
+            api.get('/api/staff', true),
+            api.get('/api/agencies', true).catch(() => ({ agencies: [] })),
+          ])
+          const staffList = sd.staff || []
+          // Prefer the staffId embedded in the session token — it identifies the
+          // exact record the backend authenticated, avoiding ambiguous
+          // phone/email matches when multiple staff share a login identifier.
+          const byId = me.user.staffId != null ? staffList.find((s: any) => s.id === me.user.staffId) : null
+          const match = byId || pickStaffMatch(staffList, me.user.uid || '')
           if (match) {
             staffId = match.id
             agencyId = match.agency_id ?? null
-            // Determine role from staff designation/role (supervisor priority - check role field first)
-            const isSupervisor = /supervisor/i.test(match.role || '') || /supervisor/i.test(match.designation || '')
-            const isManager = !isSupervisor && (/manager/i.test(match.role || '') || /manager/i.test(match.designation || ''))
-            if (isSupervisor) userRole = 'Agency Supervisor'
-            else if (isManager) userRole = 'Agency Manager'
-            else userRole = 'Field Staff'
+            userRole = resolveStaffRoleLabel(match, ad.agencies || [])
           }
         } catch {}
         setSession({ token, role: userRole, name: me.user.name, uid: me.user.uid, staffId, agencyId })
@@ -83,23 +82,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await setToken(d.token)
       let staffId: number | undefined, agencyId: number | null = null
       let userRole = d.role || 'Field Staff'
-      const isEmail = identifier.includes('@')
       try {
-        const sd = await api.get('/api/staff')
-        const match = (sd.staff || []).find((s: any) => {
-          if (isEmail) return String(s.email || '').toLowerCase() === identifier.toLowerCase()
-          const digits = identifier.replace(/\D/g, '')
-          return String(s.phone || '').replace(/\D/g, '').slice(-10) === digits.slice(-10)
-        })
+        const [sd, ad] = await Promise.all([
+          api.get('/api/staff'),
+          api.get('/api/agencies').catch(() => ({ agencies: [] })),
+        ])
+        const staffList = sd.staff || []
+        const byId = d.staffId != null ? staffList.find((s: any) => s.id === d.staffId) : null
+        const match = byId || pickStaffMatch(staffList, identifier)
         if (match) {
           staffId = match.id
           agencyId = match.agency_id ?? null
-          // Determine role from staff designation/role (check role field first)
-          const isSupervisor = /supervisor/i.test(match.role || '') || /supervisor/i.test(match.designation || '')
-          const isManager = !isSupervisor && (/manager/i.test(match.role || '') || /manager/i.test(match.designation || ''))
-          if (isSupervisor) userRole = 'Agency Supervisor'
-          else if (isManager) userRole = 'Agency Manager'
-          else userRole = 'Field Staff'
+          userRole = resolveStaffRoleLabel(match, ad.agencies || [])
         }
       } catch {}
       setSession({ token: d.token, role: userRole, name: d.name || identifier, uid: identifier, staffId, agencyId })
@@ -162,14 +156,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await api.get('/api/auth/me')
       if (me?.ok && me.user) {
         let staffId: number | undefined, agencyId: number | null = null
-        const isEmail = identifier.includes('@')
         try {
-          const sd = await api.get('/api/staff')
-          const match = (sd.staff || []).find((s: any) => {
-            if (isEmail) return String(s.email || '').toLowerCase() === identifier.toLowerCase()
-            const digits = identifier.replace(/\D/g, '')
-            return String(s.phone || '').replace(/\D/g, '').slice(-10) === digits.slice(-10)
-          })
+          const [sd, ad] = await Promise.all([
+            api.get('/api/staff'),
+            api.get('/api/agencies').catch(() => ({ agencies: [] })),
+          ])
+          const staffList = sd.staff || []
+          const byId = (me.user as any).staffId != null ? staffList.find((s: any) => s.id === (me.user as any).staffId) : null
+          const match = byId || pickStaffMatch(staffList, identifier)
           if (match) { staffId = match.id; agencyId = match.agency_id ?? null }
         } catch {}
 
@@ -180,12 +174,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const sd = await api.get('/api/staff')
             const staff = (sd.staff || []).find((s: any) => s.id === staffId)
             if (staff) {
-              // Determine role from staff designation/role (check role field first)
-              const isSupervisor = /supervisor/i.test(staff.role || '') || /supervisor/i.test(staff.designation || '')
-              const isManager = !isSupervisor && (/manager/i.test(staff.role || '') || /manager/i.test(staff.designation || ''))
-              if (isSupervisor) userRole = 'Agency Supervisor'
-              else if (isManager) userRole = 'Agency Manager'
-              else userRole = 'Field Staff'
+              const ad = await api.get('/api/agencies').catch(() => ({ agencies: [] }))
+              userRole = resolveStaffRoleLabel(staff, ad.agencies || [])
             }
           } catch {}
         }
