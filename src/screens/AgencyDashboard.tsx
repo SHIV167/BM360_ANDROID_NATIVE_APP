@@ -16,6 +16,9 @@ import { useAuth } from '../lib/auth'
 import { pickStaffMatch, resolveStaffRoleLabel, staffZones } from '../lib/staff'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
+import * as Print from 'expo-print'
+import * as Sharing from 'expo-sharing'
+import * as FileSystem from 'expo-file-system/legacy'
 
 type Tab = 'complaints' | 'attendance' | 'profile'
 const TABS = [
@@ -315,6 +318,9 @@ export default function AgencyDashboard() {
         zones={zones}
         me={me}
         session={session}
+        agencies={agencies}
+        canAssign={canManage}
+        onChanged={load}
       />
       {/* New complaint form */}
       <NewComplaintModal
@@ -400,10 +406,11 @@ function ComplaintRow({ c, onPress, sla }: { c: any; onPress: () => void; sla?: 
   )
 }
 
-function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToast, onDelete, zones, me, session }: { complaint: any; visible: boolean; onClose: () => void; onComplete: (photos: any[]) => void; showToast: (m: string, t?: 'success' | 'error' | 'info') => void; onDelete?: (id: number) => void; zones?: any[]; me?: any; session?: any }) {
+function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToast, onDelete, zones, me, session, agencies, canAssign, onChanged }: { complaint: any; visible: boolean; onClose: () => void; onComplete: (photos: any[]) => void; showToast: (m: string, t?: 'success' | 'error' | 'info') => void; onDelete?: (id: number) => void; zones?: any[]; me?: any; session?: any; agencies?: any[]; canAssign?: boolean; onChanged?: () => void }) {
   const [photos, setPhotos] = useState<any[]>([])
   const [uploading, setUploading] = useState(false)
   const [completing, setCompleting] = useState(false)
+  const [assigning, setAssigning] = useState(false)
   const [tab, setTab] = useState<'details' | 'photos' | 'actions'>('details')
 
   useEffect(() => {
@@ -450,6 +457,23 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
       onClose()
       onComplete([])
     } catch (e: any) { showToast(e.message || 'Failed to update status', 'error') }
+  }
+
+  const assignAgency = async (agency: any | null) => {
+    if (!complaint || assigning) return
+    setAssigning(true)
+    try {
+      await api.patch('/api/complaints', {
+        id: complaint.id,
+        agencyId: agency ? agency.id : null,
+        agencyName: agency ? agency.name : '',
+        actor: me?.name || 'Agency', role: me?.role || 'Agency',
+      })
+      showToast(agency ? `Assigned to ${agency.name}` : 'Agency unassigned')
+      onChanged?.()
+      onClose()
+    } catch (e: any) { showToast(e.message || 'Failed to assign agency', 'error') }
+    setAssigning(false)
   }
 
   const handleDelete = () => {
@@ -592,6 +616,29 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
         </ScrollView>
       ) : (
         <ScrollView style={{ maxHeight: '70%' }}>
+          {canAssign && (
+            <>
+              <Text style={styles.sectionTitle}>Assign Agency</Text>
+              <Text style={styles.itemSub}>Current: {complaint.agency_name || complaint.agency || 'Unassigned'}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: spacing.sm, marginBottom: spacing.md }}>
+                <TouchableOpacity
+                  onPress={() => assignAgency(null)} disabled={assigning}
+                  style={{ marginRight: 8, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: !complaint.agency_id && !complaint.agency_name ? colors.primary : colors.border, backgroundColor: !complaint.agency_id && !complaint.agency_name ? colors.primaryBg : '#fff' }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: !complaint.agency_id && !complaint.agency_name ? colors.primary : colors.textSecondary }}>Unassigned</Text>
+                </TouchableOpacity>
+                {(agencies || []).filter((a: any) => a.status !== 'Inactive').map((a: any) => {
+                  const active = complaint.agency_id === a.id || complaint.agency_name === a.name
+                  return (
+                    <TouchableOpacity key={a.id} onPress={() => assignAgency(a)} disabled={assigning}
+                      style={{ marginRight: 8, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.primaryBg : '#fff' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.primary : colors.textSecondary }}>{a.name}</Text>
+                    </TouchableOpacity>
+                  )
+                })}
+              </ScrollView>
+            </>
+          )}
           <Text style={styles.sectionTitle}>Status Actions</Text>
           {!done && (
             <Button title="Mark Completed (photo required)" icon="checkmark-done" loading={completing || uploading} onPress={doComplete} style={{ marginBottom: spacing.sm }} />
@@ -1061,6 +1108,55 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) 
   }
   const photoFileName = (r: any) => String(r.photoFile || r.photo_url || '').split('/').filter(Boolean).pop() || ''
 
+  const exportAttendance = async (kind: 'pdf' | 'csv') => {
+    const rows = [...scopedRecords].sort((a: any, b: any) => {
+      const ta = new Date(a.markedAt || a.marked_at || a.dateTime || 0).getTime()
+      const tb = new Date(b.markedAt || b.marked_at || b.dateTime || 0).getTime()
+      return tb - ta
+    })
+    if (!rows.length) { showToast('No attendance records to export', 'error'); return }
+    const escCsv = (v: any) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
+    const fmtDT = (r: any) => {
+      const t = r.markedAt || r.marked_at || r.dateTime
+      const d = t ? new Date(t) : null
+      return d && !isNaN(d.getTime()) ? d.toLocaleString('en-IN') : String(t || '')
+    }
+    const stamp = new Date().toISOString().slice(0, 10)
+    try {
+      if (kind === 'csv') {
+        const header = ['Staff ID', 'Staff Name', 'Zone', 'Date & Time', 'GPS', 'Mobile', 'Agency', 'Accuracy', 'Remarks']
+        const csv = [header.join(','), ...rows.map((r: any) => [
+          r.staffId ?? r.staff_id ?? '', r.staffName || r.staff_name || '', r.zone || '', fmtDT(r), r.gps || '',
+          r.mobile || '', r.agency || '', r.accuracy || '', r.remarks || '',
+        ].map(escCsv).join(','))].join('\n')
+        const uri = `${FileSystem.cacheDirectory}attendance-${stamp}.csv`
+        await FileSystem.writeAsStringAsync(uri, csv)
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { mimeType: 'text/csv', dialogTitle: 'Export Attendance (Excel)', UTI: 'public.comma-separated-values-text' })
+        } else showToast('Sharing not available on this device', 'error')
+      } else {
+        const escHtml = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
+        const body = rows.map((r: any) => `<tr><td>${escHtml(r.staffId ?? r.staff_id ?? '')}</td><td>${escHtml(r.staffName || r.staff_name || '')}</td><td>${escHtml(r.zone || '')}</td><td>${escHtml(fmtDT(r))}</td><td>${escHtml(r.gps || '')}</td><td>${escHtml(r.mobile || '')}</td><td>${escHtml(r.agency || '')}</td><td>${escHtml(r.accuracy || '')}</td><td>${escHtml(r.remarks || '')}</td></tr>`).join('')
+        const html = `<!doctype html><html><head><meta charset="utf-8"/><style>
+          body{font-family:Arial,sans-serif;padding:24px;color:#111}
+          h1{font-size:18px;margin:0 0 4px} p{font-size:11px;color:#666;margin:0 0 14px}
+          table{width:100%;border-collapse:collapse;font-size:10px}
+          th,td{border:1px solid #d1d5db;padding:5px 6px;text-align:left}
+          th{background:#0b3c4a;color:#fff}
+          tr:nth-child(even){background:#f8fafc}
+        </style></head><body>
+          <h1>BM360 — Attendance Report</h1>
+          <p>Generated ${new Date().toLocaleString('en-IN')} · ${rows.length} record(s)${me?.agency ? ` · ${escHtml(me.agency)}` : ''}</p>
+          <table><thead><tr><th>ID</th><th>Staff Name</th><th>Zone</th><th>Date &amp; Time</th><th>GPS</th><th>Mobile</th><th>Agency</th><th>Accuracy</th><th>Remarks</th></tr></thead><tbody>${body}</tbody></table>
+        </body></html>`
+        const { uri } = await Print.printToFileAsync({ html })
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Export Attendance (PDF)', UTI: 'com.adobe.pdf' })
+        } else showToast('Sharing not available on this device', 'error')
+      }
+    } catch (e: any) { showToast(e?.message || 'Export failed', 'error') }
+  }
+
   return (
     <>
       <Card style={{ marginBottom: spacing.md }}>
@@ -1186,6 +1282,12 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) 
           onPress={mark}
         />
       </Card>
+
+      {/* Export */}
+      <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
+        <Button title="Download PDF" variant="outline" icon="document-text-outline" onPress={() => exportAttendance('pdf')} style={{ flex: 1 }} />
+        <Button title="Download Excel" variant="outline" icon="grid-outline" onPress={() => exportAttendance('csv')} style={{ flex: 1 }} />
+      </View>
 
       {/* Today's Records */}
       <Card>

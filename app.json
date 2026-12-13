@@ -57,7 +57,8 @@
         }
       ],
       "./plugins/with-android-abis.js",
-      "./plugins/with-android-splash-image.js"
+      "./plugins/with-android-splash-image.js",
+      "expo-sharing"
     ],
     "extra": {
       "apiBase": "https://facility-management-housekeeping.onrender.com",

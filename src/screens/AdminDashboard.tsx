@@ -70,7 +70,7 @@ export default function AdminDashboard() {
         api.get('/api/staff').catch(() => ({ staff: [] })),
         api.get('/api/officials').catch(() => ({ officials: [] })),
         api.get('/api/zones').catch(() => ({ zones: [] })),
-        api.get('/api/attendance').catch(() => ({ records: [] })),
+        api.get('/api/attendance?format=json').catch(() => ({ records: [] })),
         api.get('/api/notifications').catch(() => ({ notifications: [] })),
         api.get('/api/activity').catch(() => ({ logs: [] })),
       ])
@@ -240,7 +240,7 @@ export default function AdminDashboard() {
               <View style={{ width: '48%' }}><StatCard label="Staff" value={staff.length} icon="people" color={colors.tealDeep} /></View>
               <View style={{ width: '48%' }}><StatCard label="Officials" value={officials.length} icon="id-card" color={colors.accent} /></View>
               <View style={{ width: '48%' }}><StatCard label="Zones" value={zones.length} icon="map" color={colors.warning} /></View>
-              <View style={{ width: '48%' }}><StatCard label="Today's Attendance" value={attendance.filter((r) => new Date(r.marked_at).toDateString() === new Date().toDateString()).length} icon="calendar" color={colors.success} /></View>
+              <View style={{ width: '48%' }}><StatCard label="Today's Attendance" value={attendance.filter((r) => new Date(r.markedAt || r.marked_at || r.dateTime).toDateString() === new Date().toDateString()).length} icon="calendar" color={colors.success} /></View>
             </View>
             <Text style={styles.sectionTitle}>Recent Activity</Text>
             {activity.slice(0, 8).map((a) => (
@@ -382,9 +382,9 @@ export default function AdminDashboard() {
                 <View style={{ flex: 1, marginLeft: spacing.md }}>
                   <Text style={styles.itemTitle}>{r.staff_name || r.staffName}</Text>
                   <Text style={styles.itemSub}>{r.zone} • {r.agency || ''}</Text>
-                  <Text style={styles.itemDate}>{r.marked_at ? new Date(r.marked_at).toLocaleString() : ''}</Text>
+                  <Text style={styles.itemDate}>{(r.markedAt || r.marked_at || r.dateTime) ? new Date(r.markedAt || r.marked_at || r.dateTime).toLocaleString() : ''}</Text>
                 </View>
-                {r.photo_url && <Ionicons name="image" size={18} color={colors.primary} />}
+                {(r.photo_url || r.photoFile || r.photo) && <Ionicons name="image" size={18} color={colors.primary} />}
               </Card>
             ))}
             {!attendance.length && <EmptyState icon="calendar-outline" title="No attendance records" />}
