@@ -27,9 +27,10 @@ export function pickStaffMatch(staffList: any[], uid: string): any | null {
 }
 
 export function staffZones(st: any): string[] {
-  return Array.isArray(st?.zones)
-    ? st.zones
-    : String(st?.zones || '').split(',').map((x: string) => x.trim()).filter(Boolean)
+  if (Array.isArray(st?.zones)) return st.zones.map((z: any) => String(z).trim()).filter(Boolean)
+  // Handle Postgres array literal '{Zone A,Zone B}' as well as plain text
+  const raw = String(st?.zones || '').replace(/^\{+|\}+$/g, '')
+  return raw.split(',').map((x: string) => x.trim().replace(/^"|"$/g, '')).filter(Boolean)
 }
 
 // Role label resolution identical to the web portal:

@@ -111,8 +111,7 @@ export default function AgencyDashboard() {
     if (!inAgency) return false
     if (me.role === 'Agency Manager') return true
     // For supervisor/field staff, filter by zones
-    const staffZones = Array.isArray(s.zones) ? s.zones : String(s.zones || '').split(',').map((z: string) => z.trim()).filter(Boolean)
-    return userHasAllZones || staffZones.some((z: string) => me.zones.includes(z))
+    return userHasAllZones || staffZones(s).some((z: string) => me.zones.includes(z))
   })
   const myNotifications = notifications.filter((n) =>
     (!n.agency_id || me.agencyId == null || n.agency_id === me.agencyId) &&
@@ -933,7 +932,15 @@ function AttendanceTab({ staff, me, zones, onDone, showToast }: any) {
     const d = new Date(t)
     return !isNaN(d.getTime()) && d.toDateString() === todayStr
   }
-  const todayRecords = records.filter(isToday)
+  // Scope records to this agency/zones — same rules as the staff list
+  const myZoneList: string[] = me?.zones || []
+  const hasAllZones = myZoneList.length === 0 || myZoneList.includes('All Zones')
+  const scopedRecords = records.filter((r: any) => {
+    const agOk = !me?.agency || !r.agency || String(r.agency) === String(me.agency)
+    const znOk = hasAllZones || !r.zone || myZoneList.includes(r.zone)
+    return agOk && znOk
+  })
+  const todayRecords = scopedRecords.filter(isToday)
   const markedIds = new Set(todayRecords.map((r: any) => Number(r.staffId)).filter((n: number) => !isNaN(n)))
   const availableStaff = staffOptions.filter((s: any) => !markedIds.has(s.id))
   // Auto-select: user's pick if still unmarked, else first unmarked staff
