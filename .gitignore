@@ -45,3 +45,4 @@ yarn-error.*
 
 # secrets
 .env
+DB_RENDER_BACKUP/
