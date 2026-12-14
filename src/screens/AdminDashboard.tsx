@@ -729,7 +729,7 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
               {zone === 'All Zones' && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
             </TouchableOpacity>
           )}
-          {(picker === 'zone' ? zones : picker === 'agency' ? agencies : officials).map((x: any) => (
+          {(picker === 'zone' ? zones.filter((z: any) => z.status !== 'Inactive') : picker === 'agency' ? agencies : officials).map((x: any) => (
             <TouchableOpacity key={x.id || x.name} onPress={() => {
               if (picker === 'zone') setZone(x.name); else if (picker === 'agency') setAgencyId(x.id); else setOfficialId(x.id)
               setPicker(null)
@@ -839,7 +839,7 @@ function AgencyFormModal({ data, zones, visible, onClose, onSave }: any) {
             <Text style={[styles.itemTitle, { fontWeight: '800', color: colors.primary }]}>All Area</Text>
             {(f.zones || []).includes('All Zones') && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
           </TouchableOpacity>
-          {zones.map((z: any) => (
+          {zones.filter((z: any) => z.status !== 'Inactive').map((z: any) => (
             <TouchableOpacity key={z.id} onPress={() => toggleZone(z.name)} style={styles.zoneRow}>
               <Text style={styles.itemTitle}>{z.name}</Text>
               {(f.zones || []).includes(z.name) && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
@@ -893,7 +893,7 @@ function OfficialFormModal({ data, zones, visible, onClose, onSave }: any) {
       <Button title="Save Official" icon="save" onPress={() => onSave({ ...f, zones: Array.isArray(f.zones) ? f.zones : zList })} style={{ marginTop: spacing.md }} />
       <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zones">
         <ScrollView style={{ maxHeight: 420 }}>
-          {zones.map((z: any) => (
+          {zones.filter((z: any) => z.status !== 'Inactive').map((z: any) => (
             <TouchableOpacity key={z.id} onPress={() => toggleZone(z.name)} style={styles.zoneRow}>
               <Text style={styles.itemTitle}>{z.name}</Text>
               {zList.includes(z.name) && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
@@ -1122,7 +1122,7 @@ function StaffFormModal({ data, zones, agencies, visible, onClose, onSave, onDel
             <Text style={[styles.itemTitle, { fontWeight: '800', color: colors.primary }]}>All Area</Text>
             {zList.includes('All Zones') && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
           </TouchableOpacity>
-          {(zones || []).map((z: any) => (
+          {(zones || []).filter((z: any) => z.status !== 'Inactive').map((z: any) => (
             <TouchableOpacity key={z.id || z.name} onPress={() => toggleZone(z.name)} style={styles.zoneRow}>
               <Text style={styles.itemTitle}>{z.name}</Text>
               {zList.includes(z.name) && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}

@@ -359,7 +359,7 @@ function QrManager({ zones, agencies, showToast, onChanged }: any) {
 
         <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zone">
           <ScrollView style={{ maxHeight: 400 }}>
-            {(zones || []).map((z: any) => (
+            {(zones || []).filter((z: any) => z.status !== 'Inactive').map((z: any) => (
               <TouchableOpacity key={z.id || z.name} onPress={() => { setF({ ...f, zone: z.name }); setZonePicker(false) }} style={styles.zoneRow}>
                 <Text style={styles.itemTitle}>{z.name}</Text>
                 {f.zone === z.name && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}

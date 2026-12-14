@@ -730,7 +730,8 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
 
   // Only show zones the user is assigned to
   const userHasAllZones = me.zones.length === 0 || me.zones.includes('All Zones')
-  const allowedZones = userHasAllZones ? zones : zones.filter((z: any) => me.zones.includes(z.name))
+  const activeZones = (zones || []).filter((z: any) => z.status !== 'Inactive')
+  const allowedZones = userHasAllZones ? activeZones : activeZones.filter((z: any) => me.zones.includes(z.name))
 
   // Get sub-areas for selected zone
   const selectedZoneData = allowedZones.find((z: any) => z.name === zone)
