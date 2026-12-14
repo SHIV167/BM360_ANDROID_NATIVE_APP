@@ -480,10 +480,13 @@ function DetailRow({ label, value }: { label: string; value?: string }) {
 
 function ComplaintRow({ c, onPress, sla }: { c: any; onPress: () => void; sla?: { breached: boolean; label: string } | null }) {
   const done = c.status === 'COMPLETED' || c.status === 'RESOLVED'
+  const thumb = photosOf(c)[0]
+  const thumbUri = thumb ? photoUrl(thumb) : null
   return (
     <TouchableOpacity onPress={onPress}>
       <Card style={{ borderLeftWidth: 3, borderLeftColor: done ? colors.success : colors.warning }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          {thumbUri ? <Image source={{ uri: thumbUri }} style={styles.rowThumb} resizeMode="cover" /> : null}
           <View style={{ flex: 1 }}>
             <Text style={styles.itemTitle} numberOfLines={1}>{c.public_id ? `${c.public_id} — ` : ''}{c.title || c.description?.slice(0, 60) || 'Complaint'}</Text>
             <Text style={styles.itemSub}>{c.zone}{c.sub_area ? ` • ${c.sub_area}` : ''} • {c.service || 'General'} • {c.agency_name || 'Unassigned'}</Text>
@@ -720,6 +723,12 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
 
       <AppModal visible={!!picker} onClose={() => setPicker(null)} title={picker === 'zone' ? 'Select Zone' : picker === 'agency' ? 'Select Agency' : 'Select Official'}>
         <ScrollView style={{ maxHeight: 400 }}>
+          {picker === 'zone' && (
+            <TouchableOpacity onPress={() => { setZone('All Zones'); setPicker(null) }} style={styles.zoneRow}>
+              <Text style={styles.itemTitle}>All Area</Text>
+              {zone === 'All Zones' && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+          )}
           {(picker === 'zone' ? zones : picker === 'agency' ? agencies : officials).map((x: any) => (
             <TouchableOpacity key={x.id || x.name} onPress={() => {
               if (picker === 'zone') setZone(x.name); else if (picker === 'agency') setAgencyId(x.id); else setOfficialId(x.id)
@@ -826,6 +835,10 @@ function AgencyFormModal({ data, zones, visible, onClose, onSave }: any) {
 
       <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zones">
         <ScrollView style={{ maxHeight: 420 }}>
+          <TouchableOpacity onPress={() => set('zones', (f.zones || []).includes('All Zones') ? [] : ['All Zones'])} style={styles.zoneRow}>
+            <Text style={[styles.itemTitle, { fontWeight: '800', color: colors.primary }]}>All Area</Text>
+            {(f.zones || []).includes('All Zones') && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+          </TouchableOpacity>
           {zones.map((z: any) => (
             <TouchableOpacity key={z.id} onPress={() => toggleZone(z.name)} style={styles.zoneRow}>
               <Text style={styles.itemTitle}>{z.name}</Text>
@@ -1105,6 +1118,10 @@ function StaffFormModal({ data, zones, agencies, visible, onClose, onSave, onDel
 
       <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zones">
         <ScrollView style={{ maxHeight: 400 }}>
+          <TouchableOpacity onPress={() => set('zones', zList.includes('All Zones') ? [] : ['All Zones'])} style={styles.zoneRow}>
+            <Text style={[styles.itemTitle, { fontWeight: '800', color: colors.primary }]}>All Area</Text>
+            {zList.includes('All Zones') && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+          </TouchableOpacity>
           {(zones || []).map((z: any) => (
             <TouchableOpacity key={z.id || z.name} onPress={() => toggleZone(z.name)} style={styles.zoneRow}>
               <Text style={styles.itemTitle}>{z.name}</Text>
@@ -1156,4 +1173,5 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
   zoneRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
   photo: { width: 80, height: 80, borderRadius: 10, marginRight: spacing.sm, marginTop: spacing.sm },
+  rowThumb: { width: 56, height: 56, borderRadius: 10, marginRight: spacing.sm },
 })

@@ -261,7 +261,7 @@ export default function AgencyDashboard() {
         )}
 
         {tab === 'attendance' && (
-          <AttendanceTab staff={myStaff} me={me} zones={zones} canManage={canManage} onDone={() => { showToast('Attendance marked'); load() }} showToast={showToast} />
+          <AttendanceTab staff={myStaff} me={me} zones={zones} canManage={canManage} canExport={session?.role === 'Admin'} onDone={() => { showToast('Attendance marked'); load() }} showToast={showToast} />
         )}
 
         {tab === 'profile' && (
@@ -348,6 +348,7 @@ function ActivityIndicatorView() {
 function ComplaintRow({ c, onPress, sla }: { c: any; onPress: () => void; sla?: { breached: boolean; label: string } | null }) {
   const done = c.status === 'COMPLETED' || c.status === 'RESOLVED'
   const inProgress = c.status === 'IN_PROGRESS'
+  const thumbUri = (() => { const p = photosOf(c)[0]; return p ? photoUrl(p) : null })()
   const priorityColor = c.priority === 'HIGH' || c.priority === 'CRITICAL' ? colors.danger : c.priority === 'MEDIUM' ? colors.warning : colors.info
   const statusColor = done ? colors.success : inProgress ? colors.info : colors.warning
   const statusText = done ? 'COMPLETED' : inProgress ? 'IN PROGRESS' : 'PENDING'
@@ -361,8 +362,11 @@ function ComplaintRow({ c, onPress, sla }: { c: any; onPress: () => void; sla?: 
       <Card style={[styles.complaintCard, { borderLeftWidth: 4, borderLeftColor: statusColor }]}>
         {/* Header: ID and Status */}
         <View style={styles.complaintHeader}>
-          <View style={styles.complaintId}>
-            <Text style={styles.complaintIdText}>#{c.id || c.public_id || '—'}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+            {thumbUri ? <Image source={{ uri: thumbUri }} style={styles.rowThumb} resizeMode="cover" /> : null}
+            <View style={styles.complaintId}>
+              <Text style={styles.complaintIdText}>#{c.id || c.public_id || '—'}</Text>
+            </View>
           </View>
           <View style={[styles.statusChip, { backgroundColor: statusColor }]}>
             <Text style={styles.statusChipText}>{statusText}</Text>
@@ -536,6 +540,16 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
 
       {tab === 'details' ? (
         <ScrollView style={{ maxHeight: '70%' }}>
+          {/* Photo thumbnails */}
+          {allPhotos.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: spacing.md }}>
+              {allPhotos.slice(0, 8).map((p, i) => {
+                const u = photoUrl(p)
+                return u ? <Image key={i} source={{ uri: u }} style={styles.photo} resizeMode="cover" /> : null
+              })}
+            </ScrollView>
+          )}
+
           {/* Title Section */}
           <View style={styles.detailSection}>
             <Text style={styles.detailSectionLabel}>Title</Text>
@@ -639,15 +653,32 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
               </ScrollView>
             </>
           )}
-          <Text style={styles.sectionTitle}>Status Actions</Text>
-          {!done && (
-            <Button title="Mark Completed (photo required)" icon="checkmark-done" loading={completing || uploading} onPress={doComplete} style={{ marginBottom: spacing.sm }} />
+          <Text style={styles.sectionTitle}>Update Status</Text>
+          <Text style={styles.itemSub}>Current: {complaint.status === 'IN_PROGRESS' ? 'In Progress' : complaint.status === 'COMPLETED' ? 'Completed' : complaint.status === 'RESOLVED' ? 'Resolved' : 'Pending'}</Text>
+
+          {!done ? (
+            <View style={{ marginTop: spacing.sm }}>
+              {!inProgress && (
+                <Button title="Start Work — Mark In Progress" icon="time" variant="secondary" onPress={() => changeStatus('IN_PROGRESS')} style={{ marginBottom: spacing.sm }} />
+              )}
+              <Button
+                title={inProgress ? 'Mark Completed (photo required)' : 'Mark Completed'}
+                icon="checkmark-done"
+                loading={completing || uploading}
+                onPress={doComplete}
+                style={{ marginBottom: spacing.sm }}
+              />
+              <Button title="Mark Resolved" icon="checkmark-circle" variant="outline" onPress={() => changeStatus('RESOLVED')} style={{ marginBottom: spacing.sm }} />
+              {!allPhotos.length && (
+                <Text style={[styles.itemSub, { color: colors.warning }]}>Attach at least one evidence photo in the Photos tab before marking Completed.</Text>
+              )}
+            </View>
+          ) : (
+            <View style={{ marginTop: spacing.sm }}>
+              <Button title="Reopen Complaint" icon="refresh" variant="outline" onPress={() => changeStatus('PENDING')} style={{ marginBottom: spacing.sm }} />
+              <Text style={[styles.itemSub, { color: colors.success }]}>This complaint is {complaint.status === 'RESOLVED' ? 'resolved' : 'completed'}.</Text>
+            </View>
           )}
-          {done && (
-            <Button title="Reopen Complaint" icon="refresh" variant="outline" onPress={() => changeStatus('PENDING')} style={{ marginBottom: spacing.sm }} />
-          )}
-          <Button title="Mark In Progress" icon="time" variant="outline" onPress={() => changeStatus('IN_PROGRESS')} style={{ marginBottom: spacing.sm }} />
-          <Button title="Mark Resolved" icon="checkmark-circle" variant="outline" onPress={() => changeStatus('RESOLVED')} style={{ marginBottom: spacing.sm }} />
 
           {canDelete && (
             <>
@@ -901,6 +932,10 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
       {/* Zone Picker Modal */}
       <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zone">
         <ScrollView style={{ maxHeight: 400 }}>
+          <TouchableOpacity onPress={() => { setZone('All Zones'); setSubArea(''); setZonePicker(false) }} style={styles.zoneRow}>
+            <Text style={[styles.itemTitle, { fontWeight: '800', color: colors.primary }]}>All Area</Text>
+            {zone === 'All Zones' && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+          </TouchableOpacity>
           {allowedZones.map((z: any) => (
             <TouchableOpacity key={z.id || z.name} onPress={() => { setZone(z.name); setSubArea(''); setZonePicker(false) }} style={styles.zoneRow}>
               <Text style={styles.itemTitle}>{z.name}</Text>
@@ -943,7 +978,7 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
   )
 }
 
-function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) {
+function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExport }: any) {
   const [records, setRecords] = useState<any[]>([])
   const [selStaffId, setSelStaffId] = useState<number | null>(null)
   const [remarks, setRemarks] = useState('')
@@ -1042,6 +1077,10 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) 
     }
     if (isSelfOnly && selfRecord) {
       showToast('Your attendance is already marked today', 'info')
+      return
+    }
+    if (!photoBase64) {
+      showToast('Photo is mandatory — capture a photo with the camera first', 'error')
       return
     }
     setSaving(true)
@@ -1247,9 +1286,9 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) 
           </View>
         )}
 
-        {/* Photo Capture */}
+        {/* Photo Capture — mandatory, camera only */}
         <View style={{ marginVertical: spacing.md }}>
-          <Text style={styles.label}>Photo Evidence (Optional)</Text>
+          <Text style={styles.label}>Photo Evidence <Text style={{ color: colors.danger }}>*</Text></Text>
           <TouchableOpacity onPress={takePhoto} style={styles.photoCaptureBox}>
             {photo ? (
               <>
@@ -1265,7 +1304,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) 
                   <Ionicons name="camera" size={28} color={colors.primary} />
                 </View>
                 <Text style={styles.photoCaptureTitle}>Capture Photo</Text>
-                <Text style={styles.photoCaptureDesc}>Take a photo for verification</Text>
+                <Text style={styles.photoCaptureDesc}>Required — camera only</Text>
               </>
             )}
           </TouchableOpacity>
@@ -1278,16 +1317,18 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage }: any) 
             : (detectedStaff ? `Mark Attendance — ${detectedStaff.name.split(' ')[0]}` : 'All Staff Marked')}
           icon="checkmark"
           loading={saving}
-          disabled={!detectedStaff || (isSelfOnly && !!selfRecord)}
+          disabled={!detectedStaff || !photoBase64 || (isSelfOnly && !!selfRecord)}
           onPress={mark}
         />
       </Card>
 
-      {/* Export */}
-      <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
-        <Button title="Download PDF" variant="outline" icon="document-text-outline" onPress={() => exportAttendance('pdf')} style={{ flex: 1 }} />
-        <Button title="Download Excel" variant="outline" icon="grid-outline" onPress={() => exportAttendance('csv')} style={{ flex: 1 }} />
-      </View>
+      {/* Export — Admin only */}
+      {canExport && (
+        <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
+          <Button title="Download PDF" variant="outline" icon="document-text-outline" onPress={() => exportAttendance('pdf')} style={{ flex: 1 }} />
+          <Button title="Download Excel" variant="outline" icon="grid-outline" onPress={() => exportAttendance('csv')} style={{ flex: 1 }} />
+        </View>
+      )}
 
       {/* Today's Records */}
       <Card>
@@ -1438,6 +1479,7 @@ const styles = StyleSheet.create({
   // Complaint Card Styles
   complaintCard: { marginBottom: spacing.md, backgroundColor: '#fff', borderRadius: 12, padding: spacing.md, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 2 },
   complaintHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
+  rowThumb: { width: 44, height: 44, borderRadius: 8, marginRight: spacing.sm },
   complaintId: { backgroundColor: colors.bg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   complaintIdText: { fontSize: 11, fontWeight: '700', color: colors.textSecondary },
   statusChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 16 },

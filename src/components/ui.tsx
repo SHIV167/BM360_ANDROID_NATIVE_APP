@@ -5,6 +5,7 @@ import {
 } from 'react-native'
 import { colors, radius, spacing, statusColors } from '../lib/theme'
 import { Ionicons } from '@expo/vector-icons'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 export function Screen({ children, style }: { children: React.ReactNode; style?: any }) {
   return <View style={[styles.screen, style]}>{children}</View>
@@ -112,10 +113,11 @@ export function Header({ title, subtitle, right, onBack }: { title: string; subt
 }
 
 export function AppModal({ visible, onClose, children, title }: { visible: boolean; onClose: () => void; children: React.ReactNode; title?: string }) {
+  const insets = useSafeAreaInsets()
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.modalCard}>
+        <View style={[styles.modalCard, { paddingBottom: spacing.lg + insets.bottom }]}>
           <View style={styles.modalHead}>
             <Text style={styles.modalTitle}>{title || 'Details'}</Text>
             <TouchableOpacity onPress={onClose}><Ionicons name="close" size={22} color={colors.textSecondary} /></TouchableOpacity>

@@ -84,5 +84,6 @@ export async function uriToDataUrl(uri: string): Promise<string> {
 export function photoUrl(file: string | null | undefined): string | null {
   if (!file) return null
   if (file.startsWith('http')) return file
+  if (file.startsWith('/api/photo')) return `${API_BASE}${file}`
   return `${API_BASE}/api/photo?file=${encodeURIComponent(file)}`
 }
