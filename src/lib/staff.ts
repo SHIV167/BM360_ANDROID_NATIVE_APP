@@ -28,8 +28,20 @@ export function pickStaffMatch(staffList: any[], uid: string): any | null {
 
 export function staffZones(st: any): string[] {
   if (Array.isArray(st?.zones)) return st.zones.map((z: any) => String(z).trim()).filter(Boolean)
-  // Handle Postgres array literal '{Zone A,Zone B}' as well as plain text
-  const raw = String(st?.zones || '').replace(/^\{+|\}+$/g, '')
+  const raw = String(st?.zones || '').trim()
+  // Postgres array literal '{"Zone A","Zone, With Comma"}' — parse honoring quotes
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    const out: string[] = []
+    let cur = ''
+    let inQ = false
+    for (const ch of raw.slice(1, -1)) {
+      if (ch === '"') { inQ = !inQ; continue }
+      if (ch === ',' && !inQ) { out.push(cur); cur = ''; continue }
+      cur += ch
+    }
+    out.push(cur)
+    return out.map((z) => z.trim()).filter(Boolean)
+  }
   return raw.split(',').map((x: string) => x.trim().replace(/^"|"$/g, '')).filter(Boolean)
 }
 
