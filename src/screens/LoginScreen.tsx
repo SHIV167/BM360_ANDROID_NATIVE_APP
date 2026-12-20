@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { ModernLoader } from '../components/ModernLoader'
+import { showToast } from '../lib/toastConfig'
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window')
 
@@ -26,7 +27,6 @@ export default function LoginScreen() {
   const [otpSent, setOtpSent] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [resending, setResending] = useState(false)
   const [countdown, setCountdown] = useState(20)
@@ -133,7 +133,6 @@ export default function LoginScreen() {
     if (type === loginType) return
     setLoginType(type)
     setIdentifier('')
-    setError('')
     setOtpSent(false)
     setOtp(['', '', '', '', '', ''])
   }
@@ -154,18 +153,16 @@ export default function LoginScreen() {
   }
 
   const sendOtp = async () => {
-    if (!identifier.trim()) { setError('Enter mobile number or email'); return }
+    if (!identifier.trim()) { showToast('Enter mobile number or email', 'validation'); return }
     if (!isEmail) {
       const digits = identifier.replace(/\D/g, '')
-      if (digits.length !== 10) { setError('Enter a valid 10-digit mobile number'); return }
+      if (digits.length !== 10) { showToast('Enter a valid 10-digit mobile number', 'validation'); return }
     }
-    if (isEmail && !identifier.includes('@')) { setError('Enter a valid email address'); return }
     // Validate email format
     if (isEmail) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(identifier)) { setError('Enter a valid email address'); return }
+      if (!emailRegex.test(identifier)) { showToast('Enter a valid email address', 'validation'); return }
     }
-    setError('')
     setLoading(true)
     try {
       // Send clean identifier without spaces for mobile
@@ -176,48 +173,52 @@ export default function LoginScreen() {
         body: JSON.stringify({ identifier: cleanIdentifier, type: isEmail ? 'email' : 'mobile' }),
       })
       const d = await res.json().catch(() => ({}))
-      if (!d.ok) { setError(d.error || 'Failed to send OTP'); setLoading(false); return }
+      if (!d.ok) { showToast(d.error || 'Failed to send OTP', 'error'); setLoading(false); return }
       // In dev mode, show OTP in alert
       if (d.devOtp) {
         Alert.alert('Development OTP', `Your OTP is: ${d.devOtp}`, [{ text: 'OK' }])
       }
+      showToast(`OTP sent to ${cleanIdentifier}`, 'success')
       setOtpSent(true)
       setCountdown(20)
     } catch {
-      setError('Failed to send OTP')
+      showToast('Failed to send OTP', 'error')
     }
     setLoading(false)
   }
 
   const submitMobile = async () => {
-    if (otpValue.length !== 6) { setError('Enter the 6-digit verification code'); return }
-    setLoading(true); setError('')
+    if (otpValue.length !== 6) { showToast('Enter the 6-digit verification code', 'validation'); return }
+    setLoading(true)
     // Send clean identifier without spaces for mobile
     const cleanIdentifier = isEmail ? identifier : identifier.replace(/\D/g, '')
     const r = await loginOtp(cleanIdentifier, otpValue)
     setLoading(false)
-    if (!r.ok) { setError(r.error || 'Login failed'); return }
+    if (!r.ok) { showToast(r.error || 'Login failed', 'error'); return }
     // Save credentials for biometric login
     await saveCredentials(cleanIdentifier, 'user')
+    showToast('Login successful', 'success')
     router.replace('/dashboard')
   }
 
   const submitPassword = async () => {
-    if (!username.trim() || !password) { setError('Enter username and password'); return }
-    setLoading(true); setError('')
+    if (!username.trim() || !password) { showToast('Enter username and password', 'validation'); return }
+    setLoading(true)
     const r = await loginPassword(username.trim(), password)
     setLoading(false)
-    if (!r.ok) { setError(r.error || 'Invalid credentials'); return }
+    if (!r.ok) { showToast(r.error || 'Invalid credentials', 'error'); return }
     // Save credentials for biometric login
     await saveCredentials(username.trim(), 'admin')
+    showToast('Login successful', 'success')
     router.replace('/dashboard')
   }
 
   const handleBiometricLogin = async () => {
-    setLoading(true); setError('')
+    setLoading(true)
     const r = await loginBiometric()
     setLoading(false)
-    if (!r.ok) { setError(r.error || 'Biometric authentication failed'); return }
+    if (!r.ok) { showToast(r.error || 'Biometric authentication failed', 'error'); return }
+    showToast('Login successful', 'success')
     router.replace('/dashboard')
   }
 
@@ -383,7 +384,7 @@ export default function LoginScreen() {
                 {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.verifyBtnText}>Verify</Text>}
               </TouchableOpacity>
 
-              <TouchableOpacity onPress={() => { setOtpSent(false); setOtp(['', '', '', '', '', '']); setError(''); setIdentifier('') }} style={{ marginTop: spacing.md, alignSelf: 'center' }}>
+              <TouchableOpacity onPress={() => { setOtpSent(false); setOtp(['', '', '', '', '', '']); setIdentifier('') }} style={{ marginTop: spacing.md, alignSelf: 'center' }}>
                 <Text style={styles.linkText}>← Change {isEmail ? 'email' : 'mobile number'}</Text>
               </TouchableOpacity>
             </>
@@ -409,7 +410,7 @@ export default function LoginScreen() {
             </>
           )}
 
-          <TouchableOpacity onPress={() => { setAdminMode(!adminMode); setError('') }} style={{ marginTop: spacing.lg, alignSelf: 'center' }}>
+          <TouchableOpacity onPress={() => { setAdminMode(!adminMode) }} style={{ marginTop: spacing.lg, alignSelf: 'center' }}>
             <Text style={styles.linkText}>{adminMode ? '← Mobile OTP login' : 'Admin / ITPO Official login'}</Text>
           </TouchableOpacity>
 
