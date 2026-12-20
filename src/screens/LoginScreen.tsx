@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { ModernLoader } from '../components/ModernLoader'
 import { showToast } from '../lib/toastConfig'
+import { ErrorAlertModal } from '../components/ErrorAlertModal'
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window')
 
@@ -29,6 +30,8 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [resending, setResending] = useState(false)
+  const [alert, setAlert] = useState<{ title: string; message: string } | null>(null)
+  const showError = (message: string, title = 'Validation Error') => setAlert({ title, message })
   const [countdown, setCountdown] = useState(20)
   const [biometricAvailable, setBiometricAvailable] = useState(false)
   const otpRefs = useRef<any[]>([])
@@ -153,15 +156,15 @@ export default function LoginScreen() {
   }
 
   const sendOtp = async () => {
-    if (!identifier.trim()) { showToast('Enter mobile number or email', 'validation'); return }
+    if (!identifier.trim()) { showError('Enter mobile number or email'); return }
     if (!isEmail) {
       const digits = identifier.replace(/\D/g, '')
-      if (digits.length !== 10) { showToast('Enter a valid 10-digit mobile number', 'validation'); return }
+      if (digits.length !== 10) { showError('Enter a valid 10-digit mobile number'); return }
     }
     // Validate email format
     if (isEmail) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(identifier)) { showToast('Enter a valid email address', 'validation'); return }
+      if (!emailRegex.test(identifier)) { showError('Enter a valid email address'); return }
     }
     setLoading(true)
     try {
@@ -173,7 +176,7 @@ export default function LoginScreen() {
         body: JSON.stringify({ identifier: cleanIdentifier, type: isEmail ? 'email' : 'mobile' }),
       })
       const d = await res.json().catch(() => ({}))
-      if (!d.ok) { showToast(d.error || 'Failed to send OTP', 'error'); setLoading(false); return }
+      if (!d.ok) { showError(d.error || 'Failed to send OTP', 'Error'); setLoading(false); return }
       // In dev mode, show OTP in alert
       if (d.devOtp) {
         Alert.alert('Development OTP', `Your OTP is: ${d.devOtp}`, [{ text: 'OK' }])
@@ -182,19 +185,19 @@ export default function LoginScreen() {
       setOtpSent(true)
       setCountdown(20)
     } catch {
-      showToast('Failed to send OTP', 'error')
+      showError('Failed to send OTP', 'Error')
     }
     setLoading(false)
   }
 
   const submitMobile = async () => {
-    if (otpValue.length !== 6) { showToast('Enter the 6-digit verification code', 'validation'); return }
+    if (otpValue.length !== 6) { showError('Enter the 6-digit verification code'); return }
     setLoading(true)
     // Send clean identifier without spaces for mobile
     const cleanIdentifier = isEmail ? identifier : identifier.replace(/\D/g, '')
     const r = await loginOtp(cleanIdentifier, otpValue)
     setLoading(false)
-    if (!r.ok) { showToast(r.error || 'Login failed', 'error'); return }
+    if (!r.ok) { showError(r.error || 'Login failed', 'Login Error'); return }
     // Save credentials for biometric login
     await saveCredentials(cleanIdentifier, 'user')
     showToast('Login successful', 'success')
@@ -202,11 +205,11 @@ export default function LoginScreen() {
   }
 
   const submitPassword = async () => {
-    if (!username.trim() || !password) { showToast('Enter username and password', 'validation'); return }
+    if (!username.trim() || !password) { showError('Enter username and password'); return }
     setLoading(true)
     const r = await loginPassword(username.trim(), password)
     setLoading(false)
-    if (!r.ok) { showToast(r.error || 'Invalid credentials', 'error'); return }
+    if (!r.ok) { showError(r.error || 'Invalid credentials', 'Login Error'); return }
     // Save credentials for biometric login
     await saveCredentials(username.trim(), 'admin')
     showToast('Login successful', 'success')
@@ -217,7 +220,7 @@ export default function LoginScreen() {
     setLoading(true)
     const r = await loginBiometric()
     setLoading(false)
-    if (!r.ok) { showToast(r.error || 'Biometric authentication failed', 'error'); return }
+    if (!r.ok) { showError(r.error || 'Biometric authentication failed', 'Login Error'); return }
     showToast('Login successful', 'success')
     router.replace('/dashboard')
   }
@@ -429,6 +432,13 @@ export default function LoginScreen() {
           ))}
         </Animated.View>
       </View>
+
+      <ErrorAlertModal
+        visible={!!alert}
+        onClose={() => setAlert(null)}
+        title={alert?.title}
+        message={alert?.message || ''}
+      />
     </KeyboardAvoidingView>
   )
 }
