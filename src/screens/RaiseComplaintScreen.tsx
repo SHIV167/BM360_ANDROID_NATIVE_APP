@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { View, Text, TextInput, TouchableOpacity, ScrollView, Image, Modal, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useRouter, useLocalSearchParams } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { api, uriToDataUrl } from '../lib/api'
@@ -14,6 +14,10 @@ const FALLBACK_TYPES = ['Housekeeping', 'Electrical', 'Plumbing', 'HVAC', 'Waste
 
 export default function RaiseComplaintScreen() {
   const router = useRouter()
+  const params = useLocalSearchParams<{
+    zone?: string; area?: string; location?: string; subArea?: string
+    agencyId?: string; agency?: string; service?: string
+  }>()
   const [step, setStep] = useState<'form' | 'success'>('form')
   const [submittedId, setSubmittedId] = useState('')
 
@@ -50,12 +54,8 @@ export default function RaiseComplaintScreen() {
     return !!x && !!y && (x === y || x.includes(y) || y.includes(x))
   }
 
-  const handleScan = (data: string) => {
-    const parsed = parseQrPayload(data)
-    if (!parsed.zone && !parsed.agencyId) {
-      showToast('QR code did not contain location data', 'error')
-      return
-    }
+  const applyLocation = (parsed: { zone?: string; subArea?: string; agencyId?: number | null; agency?: string; service?: string }) => {
+    if (!parsed.zone && !parsed.agencyId) return false
     const match = parsed.zone
       ? zones.find((z: any) => zoneNamesMatch(z.name, parsed.zone!))
       : null
@@ -66,9 +66,34 @@ export default function RaiseComplaintScreen() {
     if (parsed.service && types.some((t) => zoneNamesMatch(t, parsed.service!))) {
       setComplaintType(types.find((t) => zoneNamesMatch(t, parsed.service!))!)
     }
-    setScannerOpen(false)
-    showToast(`Location set to ${match ? match.name : parsed.zone || 'assigned agency'}`)
+    return true
   }
+
+  const handleScan = (data: string) => {
+    const parsed = parseQrPayload(data)
+    if (!applyLocation(parsed)) {
+      showToast('QR code did not contain location data', 'error')
+      return
+    }
+    setScannerOpen(false)
+    showToast(`Location set to ${parsed.zone || 'assigned agency'}`)
+  }
+
+  // Deep link: bm360://raise-complaint?zone=..&agencyId=..&agency=..&area=..&service=..
+  const deepLinkApplied = React.useRef(false)
+  useEffect(() => {
+    if (deepLinkApplied.current || !params.zone) return
+    deepLinkApplied.current = true
+    const ok = applyLocation({
+      zone: params.zone,
+      subArea: params.area || params.location || params.subArea,
+      agencyId: params.agencyId ? Number(params.agencyId) || null : null,
+      agency: params.agency,
+      service: params.service,
+    })
+    if (ok) showToast(`Location set from QR link${params.zone ? `: ${params.zone}` : ''}`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, zones.length])
 
   const pickMedia = async (source: 'gallery' | 'camera') => {
     let res: any
