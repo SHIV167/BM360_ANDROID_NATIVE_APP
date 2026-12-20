@@ -97,7 +97,7 @@ export default function AgencyDashboard() {
         setMe({
           name: st.name, role: roleLabel, agency: st.agency_name || '', agencyId: st.agency_id ?? null, zones: zList, staffId: st.id,
         })
-        setCurrentZone(zList.length ? zList[0] : 'All Zones')
+        setCurrentZone('All Zones')
       } else if (session?.role && session.role !== 'User') {
         // No staff record matched — trust the role resolved at login
         setMe((p: any) => ({ ...p, role: session.role }))
@@ -124,7 +124,7 @@ export default function AgencyDashboard() {
     if (me.agencyId != null) return oid === me.agencyId || (oid == null && oname === me.agency)
     return oid == null || (!!me.agency && oname === me.agency)
   }
-  const userHasAllZones = me.zones.length === 0 || me.zones.includes('All Zones')
+  const userHasAllZones = me.zones.length === 0 || me.zones.some((z: string) => /all\s*(zone|campus|complex|area)/i.test(z))
   const myComplaints = complaints.filter((c) =>
     sameAgency(c.agency_id, c.agency_name || '') &&
     (userHasAllZones || (c.zone && me.zones.includes(c.zone)))
@@ -144,9 +144,12 @@ export default function AgencyDashboard() {
 
   const filteredComplaints = myComplaints.filter((c) => {
     const q = search.toLowerCase()
+    const cz = String(c.zone || '').trim().toLowerCase()
+    const uz = String(currentZone || '').trim().toLowerCase()
+    const zoneOk = !uz || /all\s*(zone|campus|complex|area)/i.test(uz) || !cz || cz === uz || cz.includes(uz) || uz.includes(cz)
     const matchQ = !q || (c.public_id || String(c.id || '')).toLowerCase().includes(q) || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
     const matchS = statusFilter === 'All' || (statusFilter === 'Pending' ? c.status !== 'COMPLETED' && c.status !== 'RESOLVED' : c.status === statusFilter)
-    return matchQ && matchS
+    return zoneOk && matchQ && matchS
   })
 
   const slaInfo = (c: any) => {
@@ -449,18 +452,24 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
     setTab('details')
   }, [complaint?.id])
 
-  const pickPhotos = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
-    if (!res.canceled && res.assets?.length) {
-      const room = 5 - photosOf(complaint).length - photos.length
-      const accepted = res.assets.slice(0, Math.max(0, room))
-      if (res.assets.length > accepted.length) showToast(`Max 5 photos per complaint`, 'info')
-      for (const a of accepted) {
-        if (a.fileSize && a.fileSize > 5 * 1024 * 1024) { showToast('Image exceeds 5MB', 'error'); continue }
-        photos.push({ uri: a.uri, name: a.fileName || 'photo.jpg', type: a.mimeType || 'image/jpeg' })
-      }
-      setPhotos([...photos])
+  const pickPhotos = async (source: 'gallery' | 'camera' = 'gallery') => {
+    let res: any
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync()
+      if (!perm.granted) { showToast('Camera permission required', 'error'); return }
+      res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+    } else {
+      res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
     }
+    if (res.canceled || !res.assets?.length) return
+    const room = 5 - photosOf(complaint).length - photos.length
+    const accepted = res.assets.slice(0, Math.max(0, room))
+    if (res.assets.length > accepted.length) showToast(`Max 5 photos per complaint`, 'info')
+    for (const a of accepted) {
+      if (a.fileSize && a.fileSize > 5 * 1024 * 1024) { showToast('Image exceeds 5MB', 'error'); continue }
+      photos.push({ uri: a.uri, name: a.fileName || 'photo.jpg', type: a.mimeType || 'image/jpeg' })
+    }
+    setPhotos([...photos])
   }
 
   const doComplete = async () => {
@@ -651,7 +660,10 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
           <PhotoGallery photos={photosOf(complaint)} photoUrl={(f: string) => photoUrl(f) || f} />
           {photos.map((p, i) => <Image key={'new' + i} source={{ uri: p.uri }} style={styles.photo} resizeMode="cover" />)}
           {!done && (
-            <Button title="Add Evidence Photos" icon="camera" variant="outline" onPress={pickPhotos} style={{ marginTop: spacing.sm }} />
+            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+              <Button title="Gallery" icon="images" variant="outline" onPress={() => pickPhotos('gallery')} style={{ flex: 1 }} />
+              <Button title="Camera" icon="camera" variant="outline" onPress={() => pickPhotos('camera')} style={{ flex: 1 }} />
+            </View>
           )}
           {done && !allPhotos.length && <Text style={styles.itemSub}>No photos attached</Text>}
         </ScrollView>
@@ -926,6 +938,34 @@ function DetailRow({ label, value }: { label: string; value?: string }) {
   )
 }
 
+// Parse QR payloads generated by the web portal:
+//   https://host/raise-complaint?zone=Hall%2014&agencyId=5&agency=Name
+//   BM360|zone|area|service   or   zone|area|service
+//   <bare zone name>
+function parseQrPayload(data: string): { zone?: string; subArea?: string } {
+  const raw = (data || '').trim()
+  if (!raw) return {}
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const u = new URL(raw)
+      const zone = u.searchParams.get('zone')
+      if (zone) return { zone }
+    } catch {}
+  }
+  if (raw.includes('zone=')) {
+    const m = raw.match(/[?&]zone=([^&]+)/i) || raw.match(/^zone=([^&]+)/i)
+    if (m) {
+      try { return { zone: decodeURIComponent(m[1]) } } catch { return { zone: m[1] } }
+    }
+  }
+  if (raw.includes('|')) {
+    const parts = raw.split('|').map((s) => s.trim()).filter(Boolean)
+    const zi = /^bm360$/i.test(parts[0] || '') ? 1 : 0
+    return { zone: parts[zi], subArea: parts[zi + 1] }
+  }
+  return { zone: raw }
+}
+
 function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onCreated, showToast }: any) {
   const serviceOptions = useServiceOptions(SERVICES)
   const [title, setTitle] = useState('')
@@ -937,7 +977,6 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
   const [photos, setPhotos] = useState<any[]>([])
   const [saving, setSaving] = useState(false)
   const [zonePicker, setZonePicker] = useState(false)
-  const [subAreaPicker, setSubAreaPicker] = useState(false)
   const [showQRScanner, setShowQRScanner] = useState(false)
 
   useEffect(() => {
@@ -953,13 +992,14 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
   }, [visible])
 
   // Only show zones the user is assigned to
-  const userHasAllZones = me.zones.length === 0 || me.zones.includes('All Zones')
+  const userHasAllZones = me.zones.length === 0 || me.zones.some((z: string) => /all\s*(zone|campus|complex|area)/i.test(z))
   const activeZones = (zones || []).filter((z: any) => z.status !== 'Inactive')
-  const allowedZones = userHasAllZones ? activeZones : activeZones.filter((z: any) => me.zones.includes(z.name))
-
-  // Get sub-areas for selected zone
-  const selectedZoneData = allowedZones.find((z: any) => z.name === zone)
-  const subAreas = selectedZoneData?.sub_areas || []
+  const zoneNameMatch = (a: string, b: string) => {
+    const x = String(a || '').trim().toLowerCase()
+    const y = String(b || '').trim().toLowerCase()
+    return !!x && !!y && (x === y || x.includes(y) || y.includes(x))
+  }
+  const allowedZones = userHasAllZones ? activeZones : activeZones.filter((z: any) => (me.zones || []).some((mz: string) => zoneNameMatch(mz, z.name)))
 
   const toggleService = (s: string) => {
     setSelectedServices(prev =>
@@ -967,12 +1007,24 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
     )
   }
 
-  const pickPhotos = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
-    if (!res.canceled) {
+  const pickMedia = async (source: 'gallery' | 'camera') => {
+    let res: any
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync()
+      if (!perm.granted) { showToast('Camera permission required', 'error'); return }
+      res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+      if (res.canceled) return
+      const room = 5 - photos.length
+      res.assets = res.assets.slice(0, Math.max(0, room))
+    } else {
+      res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
+      if (res.canceled) return
       const ok = res.assets.filter((a: any) => !a.fileSize || a.fileSize <= 5 * 1024 * 1024).slice(0, 5 - photos.length)
       setPhotos([...photos, ...ok.map((a: any) => ({ uri: a.uri, name: a.fileName || 'photo.jpg', type: a.mimeType || 'image/jpeg' }))])
+      return
     }
+    const ok = res.assets.filter((a: any) => !a.fileSize || a.fileSize <= 5 * 1024 * 1024)
+    setPhotos([...photos, ...ok.map((a: any) => ({ uri: a.uri, name: a.fileName || 'photo.jpg', type: a.mimeType || 'image/jpeg' }))])
   }
 
   const submit = async () => {
@@ -1049,13 +1101,16 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
           </View>
 
           {/* Sub-Area */}
-          {subAreas.length > 0 && (
+          {zone && zone !== 'All Zones' && (
             <View style={{ marginBottom: spacing.md }}>
               <Text style={styles.label}>Sub-Area / Specific Location</Text>
-              <TouchableOpacity onPress={() => setSubAreaPicker(true)} style={styles.selectBox}>
-                <Text style={{ color: subArea ? colors.text : colors.textMuted, fontSize: 14 }}>{subArea || 'Choose Sub-Area...'}</Text>
-                <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
-              </TouchableOpacity>
+              <TextInput
+                value={subArea}
+                onChangeText={setSubArea}
+                placeholder="Enter specific location (optional)"
+                placeholderTextColor={colors.textMuted}
+                style={styles.textInput}
+              />
             </View>
           )}
         </View>
@@ -1122,13 +1177,22 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
         <View style={{ marginBottom: spacing.lg }}>
           <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>OPERATIONAL IMAGE & EVIDENCE CAPTURE (OPTIONAL)</Text>
 
-          <TouchableOpacity onPress={pickPhotos} style={styles.photoUploadBox}>
-            <View style={styles.photoIconContainer}>
-              <Ionicons name="camera" size={32} color={colors.primary} />
-            </View>
-            <Text style={styles.photoUploadTitle}>Attach Live Site Image or Photo</Text>
-            <Text style={styles.photoUploadDesc}>Capture on-site condition from mobile camera (JPEG, PNG, WEBP, HEIC up to 25MB).</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <TouchableOpacity onPress={() => pickMedia('gallery')} style={[styles.photoUploadBox, { flex: 1 }]}>
+              <View style={styles.photoIconContainer}>
+                <Ionicons name="images" size={28} color={colors.primary} />
+              </View>
+              <Text style={styles.photoUploadTitle}>Gallery</Text>
+              <Text style={styles.photoUploadDesc}>Attach photos</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => pickMedia('camera')} style={[styles.photoUploadBox, { flex: 1 }]}>
+              <View style={styles.photoIconContainer}>
+                <Ionicons name="camera" size={28} color={colors.primary} />
+              </View>
+              <Text style={styles.photoUploadTitle}>Camera</Text>
+              <Text style={styles.photoUploadDesc}>Capture live photo</Text>
+            </TouchableOpacity>
+          </View>
 
           {photos.length > 0 && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: spacing.sm }}>
@@ -1171,27 +1235,26 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
         </ScrollView>
       </AppModal>
 
-      {/* Sub-Area Picker Modal */}
-      <AppModal visible={subAreaPicker} onClose={() => setSubAreaPicker(false)} title="Select Sub-Area">
-        <ScrollView style={{ maxHeight: 300 }}>
-          {subAreas.map((sa: string, i: number) => (
-            <TouchableOpacity key={i} onPress={() => { setSubArea(sa); setSubAreaPicker(false) }} style={styles.zoneRow}>
-              <Text style={styles.itemTitle}>{sa}</Text>
-              {subArea === sa && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </AppModal>
-
       {/* QR Scanner Modal */}
       <Modal visible={showQRScanner} animationType="slide" onRequestClose={() => setShowQRScanner(false)}>
         <QRScanner
           onScan={(data) => {
-            const zoneName = data.includes('zone=') ? data.split('zone=')[1] : data
-            if (allowedZones.some((z: any) => z.name === zoneName)) {
-              setZone(zoneName)
+            const parsed = parseQrPayload(data)
+            const zoneName = parsed.zone || ''
+            const norm = zoneName.trim().toLowerCase()
+            const match = allowedZones.find((z: any) => z.name === zoneName)
+              || allowedZones.find((z: any) => String(z.name).toLowerCase() === norm)
+              || allowedZones.find((z: any) => { const zn = String(z.name).toLowerCase(); return zn.includes(norm) || norm.includes(zn) })
+            if (/^all\s*(zone|campus|complex|area)/i.test(zoneName)) {
+              setZone('All Zones')
+              setSubArea('')
               setShowQRScanner(false)
-              showToast(`Zone set to ${zoneName}`)
+              showToast('Zone set to All Zones')
+            } else if (match) {
+              setZone(match.name)
+              if (parsed.subArea) setSubArea(parsed.subArea)
+              setShowQRScanner(false)
+              showToast(`Zone set to ${match.name}`)
             } else {
               showToast('Zone not found in your assigned zones', 'error')
             }
