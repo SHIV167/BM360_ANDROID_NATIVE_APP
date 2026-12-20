@@ -44,6 +44,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (me?.ok && me.user) {
         let userRole = me.user.role
         let staffId: number | undefined, agencyId: number | null = null
+        let resolvedName: string | null = null
         // Resolve staff record the same way the web portal does (username/email/phone)
         try {
           const [sd, ad] = await Promise.all([
@@ -52,17 +53,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ])
           const staffList = sd.staff || []
           // Prefer the staffId embedded in the session token — it identifies the
-          // exact record the backend authenticated, avoiding ambiguous
-          // phone/email matches when multiple staff share a login identifier.
+          // exact record the backend authenticated. Email logins are critical:
+          // uid is the email, which staffIdentifierMatch handles, but staffId
+          // is unambiguous when several staff share an identifier.
           const byId = me.user.staffId != null ? staffList.find((s: any) => s.id === me.user.staffId) : null
           const match = byId || pickStaffMatch(staffList, me.user.uid || '')
           if (match) {
             staffId = match.id
             agencyId = match.agency_id ?? null
             userRole = resolveStaffRoleLabel(match, ad.agencies || [])
+            resolvedName = match.name || null
           }
         } catch {}
-        setSession({ token, role: userRole, name: me.user.name, uid: me.user.uid, staffId, agencyId })
+        // Session name is the login identifier (email/phone) — prefer the
+        // resolved staff record's real name for display.
+        setSession({ token, role: userRole, name: resolvedName || me.user.name, uid: me.user.uid, staffId, agencyId })
       } else {
         await setToken(null); setSession(null)
       }
@@ -82,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await setToken(d.token)
       let staffId: number | undefined, agencyId: number | null = null
       let userRole = d.role || 'Field Staff'
+      let resolvedName: string | null = null
       try {
         const [sd, ad] = await Promise.all([
           api.get('/api/staff'),
@@ -94,9 +100,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           staffId = match.id
           agencyId = match.agency_id ?? null
           userRole = resolveStaffRoleLabel(match, ad.agencies || [])
+          resolvedName = match.name || null
         }
       } catch {}
-      setSession({ token: d.token, role: userRole, name: d.name || identifier, uid: identifier, staffId, agencyId })
+      setSession({ token: d.token, role: userRole, name: resolvedName || d.name || identifier, uid: identifier, staffId, agencyId })
       return { ok: true }
     } catch (e: any) {
       return { ok: false, error: e?.message || 'Login failed' }

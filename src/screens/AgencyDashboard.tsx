@@ -100,24 +100,32 @@ export default function AgencyDashboard() {
 
   useEffect(() => { load() }, [load])
 
-  // Agency-scoped complaints with zone filtering based on user role
+  // Agency-scoped complaints with zone filtering based on user role.
+  // sameAgency: strict agency_id match for resolved identities; unresolved
+  // identities (no agency_id on staff) fall back to agency name / unassigned
+  // only, so other agencies' complaints never leak. Admin sees everything.
+  const isAdmin = session?.role === 'Admin'
+  const sameAgency = (oid: any, oname: string) => {
+    if (isAdmin) return true
+    if (me.agencyId != null) return oid === me.agencyId || (oid == null && oname === me.agency)
+    return oid == null || (!!me.agency && oname === me.agency)
+  }
   const userHasAllZones = me.zones.length === 0 || me.zones.includes('All Zones')
   const myComplaints = complaints.filter((c) =>
-    (me.agencyId == null || c.agency_id == null || c.agency_id === me.agencyId || (c.agency_name || '') === me.agency) &&
+    sameAgency(c.agency_id, c.agency_name || '') &&
     (userHasAllZones || (c.zone && me.zones.includes(c.zone)))
   )
   const pending = myComplaints.filter((c) => c.status !== 'COMPLETED' && c.status !== 'RESOLVED')
   const completed = myComplaints.filter((c) => c.status === 'COMPLETED' || c.status === 'RESOLVED')
   // Staff: Manager sees all, Supervisor/Field Staff see only staff in their zones
   const myStaff = staff.filter((s) => {
-    const inAgency = me.agencyId == null || s.agency_id === me.agencyId || s.agency_name === me.agency
-    if (!inAgency) return false
+    if (!sameAgency(s.agency_id, s.agency_name || '')) return false
     if (me.role === 'Agency Manager') return true
     // For supervisor/field staff, filter by zones
     return userHasAllZones || staffZones(s).some((z: string) => me.zones.includes(z))
   })
   const myNotifications = notifications.filter((n) =>
-    (!n.agency_id || me.agencyId == null || n.agency_id === me.agencyId) &&
+    sameAgency(n.agency_id ?? null, '') &&
     (userHasAllZones || !n.zone || me.zones.includes(n.zone)))
 
   const filteredComplaints = myComplaints.filter((c) => {
