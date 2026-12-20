@@ -417,6 +417,11 @@ export default function LoginScreen() {
             <Text style={styles.linkText}>{adminMode ? '← Mobile OTP login' : 'Admin / ITPO Official login'}</Text>
           </TouchableOpacity>
 
+          <TouchableOpacity onPress={() => router.push('/raise-complaint')} style={{ marginTop: spacing.md, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="megaphone-outline" size={16} color="#0F766E" />
+            <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F766E' }}>Report an Issue — Citizen Complaint</Text>
+          </TouchableOpacity>
+
         </ScrollView>
       </View>
 
