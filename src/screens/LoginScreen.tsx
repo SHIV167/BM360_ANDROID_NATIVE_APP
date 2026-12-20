@@ -20,7 +20,8 @@ export default function LoginScreen() {
   const router = useRouter()
   const [adminMode, setAdminMode] = useState(false)
   const [identifier, setIdentifier] = useState('') // mobile or email
-  const [isEmail, setIsEmail] = useState(false)
+  const [loginType, setLoginType] = useState<'mobile' | 'email'>('mobile')
+  const isEmail = loginType === 'email'
   const [otp, setOtp] = useState(['', '', '', '', '', ''])
   const [otpSent, setOtpSent] = useState(false)
   const [username, setUsername] = useState('')
@@ -128,10 +129,23 @@ export default function LoginScreen() {
 
   const otpValue = otp.join('')
 
+  const switchLoginType = (type: 'mobile' | 'email') => {
+    if (type === loginType) return
+    setLoginType(type)
+    setIdentifier('')
+    setError('')
+    setOtpSent(false)
+    setOtp(['', '', '', '', '', ''])
+  }
+
   const handleIdentifierChange = (text: string) => {
-    const isEmailInput = text.includes('@')
-    setIsEmail(isEmailInput)
-    if (isEmailInput) {
+    // Typing '@' in mobile mode auto-switches to email
+    if (loginType === 'mobile' && text.includes('@')) {
+      setLoginType('email')
+      setIdentifier(text.trim())
+      return
+    }
+    if (isEmail) {
       setIdentifier(text.trim())
     } else {
       // Store digits only; the space is added for display only
@@ -262,7 +276,7 @@ export default function LoginScreen() {
       <View style={styles.content}>
         <ScrollView ref={scrollRef} contentContainerStyle={{ padding: spacing.lg, paddingTop: 24, paddingBottom: scrollBottomPadding }} keyboardShouldPersistTaps="handled">
           <Text style={styles.formTitle}>Welcome Back</Text>
-          <Text style={styles.formSubtitle}>{adminMode ? 'Sign in with your credentials' : 'Enter your mobile number to continue'}</Text>
+          <Text style={styles.formSubtitle}>{adminMode ? 'Sign in with your credentials' : 'Enter your registered mobile number or email to continue'}</Text>
           {!adminMode && !otpSent && (
             <>
               {/* Biometric login button if available */}
@@ -276,6 +290,26 @@ export default function LoginScreen() {
                   <Text style={styles.biometricBtnText}>Quick Login</Text>
                 </TouchableOpacity>
               )}
+
+              {/* Mobile / Email toggle */}
+              <View style={styles.typeToggle}>
+                <TouchableOpacity
+                  style={[styles.typeToggleBtn, loginType === 'mobile' && styles.typeToggleBtnActive]}
+                  onPress={() => switchLoginType('mobile')}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="call" size={16} color={loginType === 'mobile' ? '#fff' : '#6B7280'} />
+                  <Text style={[styles.typeToggleText, loginType === 'mobile' && styles.typeToggleTextActive]}>Mobile</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.typeToggleBtn, loginType === 'email' && styles.typeToggleBtnActive]}
+                  onPress={() => switchLoginType('email')}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="mail" size={16} color={loginType === 'email' ? '#fff' : '#6B7280'} />
+                  <Text style={[styles.typeToggleText, loginType === 'email' && styles.typeToggleTextActive]}>Email</Text>
+                </TouchableOpacity>
+              </View>
 
               <View style={styles.inputRow}>
                 <View style={styles.inputIconWrap}>
@@ -447,6 +481,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF1E8', alignItems: 'center', justifyContent: 'center',
   },
   input: { flex: 1, height: 56, fontSize: 16, color: '#111827' },
+  typeToggle: {
+    flexDirection: 'row', backgroundColor: '#F3F4F6', borderRadius: 14,
+    padding: 4, marginBottom: spacing.md,
+  },
+  typeToggleBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, height: 44, borderRadius: 10,
+  },
+  typeToggleBtnActive: { backgroundColor: '#1E3A8A' },
+  typeToggleText: { fontSize: 14, fontWeight: '700', color: '#6B7280' },
+  typeToggleTextActive: { color: '#FFFFFF' },
   loginBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
     height: 58, borderRadius: 16, backgroundColor: '#FF6B35',
