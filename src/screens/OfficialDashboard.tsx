@@ -86,7 +86,7 @@ export default function OfficialDashboard() {
   const pending = myComplaints.filter((c) => c.status !== 'COMPLETED' && c.status !== 'RESOLVED')
   const filtered = myComplaints.filter((c) => {
     const q = search.toLowerCase()
-    const mq = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
+    const mq = !q || (c.public_id || String(c.id || '')).toLowerCase().includes(q) || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
     const ms = statusFilter === 'All' || (statusFilter === 'PENDING' ? c.status !== 'COMPLETED' && c.status !== 'RESOLVED' : c.status === statusFilter)
     return mq && ms
   })
@@ -147,7 +147,7 @@ export default function OfficialDashboard() {
             <View style={styles.searchRow}>
               <View style={[styles.inputWrap, { flex: 1 }]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
-                <TextInput value={search} onChangeText={setSearch} placeholder="Search by title, description, zone, service..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+                <TextInput value={search} onChangeText={setSearch} placeholder="Search by ID, title, description, zone, service..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
               </View>
               <Button title="New" icon="add" onPress={() => setShowForm(true)} style={{ width: 76, height: 42 }} />
             </View>

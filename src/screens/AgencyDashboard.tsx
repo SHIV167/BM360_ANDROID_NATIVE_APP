@@ -140,7 +140,7 @@ export default function AgencyDashboard() {
 
   const filteredComplaints = myComplaints.filter((c) => {
     const q = search.toLowerCase()
-    const matchQ = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
+    const matchQ = !q || (c.public_id || String(c.id || '')).toLowerCase().includes(q) || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
     const matchS = statusFilter === 'All' || (statusFilter === 'Pending' ? c.status !== 'COMPLETED' && c.status !== 'RESOLVED' : c.status === statusFilter)
     return matchQ && matchS
   })
@@ -267,7 +267,7 @@ export default function AgencyDashboard() {
             <View style={styles.searchRow}>
               <View style={[styles.inputWrap, { flex: 1 }]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
-                <TextInput value={search} onChangeText={setSearch} placeholder="Search by title, description, zone, service, officer..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+                <TextInput value={search} onChangeText={setSearch} placeholder="Search by ID, title, description, zone, service, officer..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
               </View>
             </View>
 
@@ -1069,7 +1069,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
   const todayRecords = scopedRecords.filter(isToday)
   const filteredTodayRecords = todayRecords.filter((r: any) => {
     const q = search.toLowerCase()
-    return !q || [r.staffName, r.staff_name, r.zone, r.agency, r.remarks].some((v) => String(v || '').toLowerCase().includes(q))
+    return !q || [r.staffName, r.staff_name, String(r.staffId || r.staff_id || ''), r.zone, r.agency, r.remarks].some((v) => String(v || '').toLowerCase().includes(q))
   })
   const selfStaff = staffOptions.find((s: any) => s.id === Number(me?.staffId)) || null
   const selfRecord = todayRecords.find((r: any) => Number(r.staffId) === Number(me?.staffId)) || null
@@ -1391,7 +1391,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
         <View style={styles.searchRow}>
           <View style={[styles.inputWrap, { flex: 1 }]}>
             <Ionicons name="search" size={16} color={colors.textMuted} />
-            <TextInput value={search} onChangeText={setSearch} placeholder="Search by staff name, zone, agency, remarks..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+            <TextInput value={search} onChangeText={setSearch} placeholder="Search by staff ID, name, zone, agency, remarks..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
           </View>
         </View>
         <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Today's Records ({filteredTodayRecords.length})</Text>

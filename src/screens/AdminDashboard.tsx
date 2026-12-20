@@ -88,7 +88,7 @@ export default function AdminDashboard() {
 
   const filteredComplaints = complaints.filter((c) => {
     const q = search.toLowerCase()
-    const mq = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.agency_name || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
+    const mq = !q || (c.public_id || String(c.id || '')).toLowerCase().includes(q) || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.agency_name || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
     const ms = statusFilter === 'All' || (statusFilter === 'PENDING' ? c.status !== 'COMPLETED' && c.status !== 'RESOLVED' : c.status === statusFilter)
     return mq && ms
   })
@@ -243,7 +243,7 @@ export default function AdminDashboard() {
   const dirItems = dirSub === 'agencies' ? agencies : dirSub === 'staff' ? staff : officials
   const dirFiltered = dirItems.filter((x: any) => {
     const q = dirSearch.toLowerCase()
-    return !q || (x.name || '').toLowerCase().includes(q) || (x.phone || '').includes(q) || (x.email || '').toLowerCase().includes(q) || (x.agency_name || x.contact_person || '').toLowerCase().includes(q) || (x.designation || x.username || x.employee_id || '').toLowerCase().includes(q) || (x.zones && Array.isArray(x.zones) ? x.zones.join(' ').toLowerCase().includes(q) : String(x.zones || '').toLowerCase().includes(q))
+    return !q || (x.name || '').toLowerCase().includes(q) || (x.phone || '').includes(q) || (x.email || '').toLowerCase().includes(q) || (x.agency_name || x.contact_person || '').toLowerCase().includes(q) || (x.designation || x.username || x.employee_id || String(x.id || '')).toLowerCase().includes(q) || (x.zones && Array.isArray(x.zones) ? x.zones.join(' ').toLowerCase().includes(q) : String(x.zones || '').toLowerCase().includes(q))
   })
 
   return (
@@ -291,7 +291,7 @@ export default function AdminDashboard() {
             <View style={styles.searchRow}>
               <View style={[styles.inputWrap, { flex: 1 }]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
-                <TextInput value={search} onChangeText={setSearch} placeholder="Search by title, description, zone, agency, service..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+                <TextInput value={search} onChangeText={setSearch} placeholder="Search by ID, title, description, zone, agency, service..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
               </View>
               <Button title="New" icon="add" onPress={() => setShowComplaintForm(true)} style={{ width: 76, height: 42 }} />
             </View>
@@ -319,7 +319,7 @@ export default function AdminDashboard() {
             <View style={styles.searchRow}>
               <View style={[styles.inputWrap, { flex: 1 }]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
-                <TextInput value={dirSearch} onChangeText={setDirSearch} placeholder="Search by name, phone, email, designation, zones..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+                <TextInput value={dirSearch} onChangeText={setDirSearch} placeholder="Search by ID, name, phone, email, designation, zones..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
               </View>
               <Button title="Add" icon="add" onPress={() => {
                 if (dirSub === 'agencies') setAgForm({ name: '', contactPerson: '', phone: '', email: '', address: '', zones: [], services: ['Housekeeping'], status: 'Active', staff: [] })
