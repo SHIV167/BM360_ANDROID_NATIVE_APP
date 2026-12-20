@@ -1069,13 +1069,25 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
     const res = await ImagePicker.launchCameraAsync({ quality: 0.6 })
     if (!res.canceled) {
       const a = res.assets[0]
-      setPhoto(a.uri)
       try {
         const blob = await (await fetch(a.uri)).blob()
         const reader = new FileReader()
-        reader.onloadend = () => setPhotoBase64(reader.result as string)
+        reader.onloadend = () => {
+          const b64 = reader.result as string
+          setPhotoBase64(b64)
+          setPhoto(a.uri)
+        }
+        reader.onerror = () => {
+          showToast('Failed to process photo', 'error')
+          setPhoto(null)
+          setPhotoBase64(null)
+        }
         reader.readAsDataURL(blob)
-      } catch {}
+      } catch (e: any) {
+        showToast('Failed to process photo', 'error')
+        setPhoto(null)
+        setPhotoBase64(null)
+      }
     }
   }
 
