@@ -9,6 +9,7 @@ import { DashboardShell } from '../components/DashboardShell'
 import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, Toast, PhotoGallery } from '../components/ui'
 import { QRScanner } from '../components/QRScanner'
 import { ModernLoader } from '../components/ModernLoader'
+import ZoneSelectModal from '../components/ZoneSelectModal'
 import { api, photoUrl, uriToDataUrl } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
 import { colors, spacing } from '../lib/theme'
@@ -19,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as Print from 'expo-print'
 import * as Sharing from 'expo-sharing'
 import * as FileSystem from 'expo-file-system/legacy'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 
 type Tab = 'complaints' | 'attendance' | 'profile'
 const TABS = [
@@ -53,6 +55,7 @@ export default function AgencyDashboard() {
   const [myZones, setMyZones] = useState<string[]>([])
   const [currentZone, setCurrentZone] = useState('')
   const [dateFilter, setDateFilter] = useState('Last 7 Days')
+  const [zoneModalOpen, setZoneModalOpen] = useState(false)
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => setToast({ msg, type })
 
@@ -100,6 +103,13 @@ export default function AgencyDashboard() {
 
   useEffect(() => { load() }, [load])
 
+  // Load saved operational zone from AsyncStorage
+  useEffect(() => {
+    AsyncStorage.getItem('bm360_operational_zone').then((z) => {
+      if (z) setCurrentZone(z === 'All Campus Zones (Entire Complex)' ? 'All Zones' : z)
+    })
+  }, [])
+
   // Agency-scoped complaints with zone filtering based on user role.
   // sameAgency: strict agency_id match for resolved identities; unresolved
   // identities (no agency_id on staff) fall back to agency name / unassigned
@@ -130,7 +140,7 @@ export default function AgencyDashboard() {
 
   const filteredComplaints = myComplaints.filter((c) => {
     const q = search.toLowerCase()
-    const matchQ = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q)
+    const matchQ = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
     const matchS = statusFilter === 'All' || (statusFilter === 'Pending' ? c.status !== 'COMPLETED' && c.status !== 'RESOLVED' : c.status === statusFilter)
     return matchQ && matchS
   })
@@ -245,13 +255,19 @@ export default function AgencyDashboard() {
             </View>
 
             {/* All Complaints */}
-            <Text style={styles.sectionTitle}>All Complaints</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm }}>
+              <Text style={styles.sectionTitle}>All Complaints</Text>
+              <TouchableOpacity onPress={() => setZoneModalOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#e6f7f4', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}>
+                <Ionicons name="map" size={14} color={colors.info} />
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.info }}>Change Zone</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.zoneText}>{currentZone} • Showing {filteredComplaints.length} of {myComplaints.length} complaints</Text>
 
             <View style={styles.searchRow}>
               <View style={[styles.inputWrap, { flex: 1 }]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
-                <TextInput value={search} onChangeText={setSearch} placeholder="Search complaints by ID, title, location, officer..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+                <TextInput value={search} onChangeText={setSearch} placeholder="Search by title, description, zone, service, officer..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
               </View>
             </View>
 
@@ -336,6 +352,20 @@ export default function AgencyDashboard() {
         zones={zones} agencyId={me.agencyId} me={me} myZones={myZones}
         onCreated={() => { setShowForm(false); showToast('Complaint registered'); load() }}
         showToast={showToast}
+      />
+      {/* Zone selection modal */}
+      <ZoneSelectModal
+        visible={zoneModalOpen}
+        onClose={() => setZoneModalOpen(false)}
+        currentZone={currentZone}
+        allowedZones={myZones}
+        onConfirm={(zone) => {
+          const z = zone === 'All Campus Zones (Entire Complex)' ? 'All Zones' : zone
+          setCurrentZone(z)
+          AsyncStorage.setItem('bm360_operational_zone', z)
+          setZoneModalOpen(false)
+          showToast(`Zone switched to ${z}`, 'info')
+        }}
       />
     </DashboardShell>
   )
@@ -1001,6 +1031,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
   const [editSaving, setEditSaving] = useState(false)
   const [location, setLocation] = useState<{ lat: number; lng: number; accuracy: number } | null>(null)
   const [locationError, setLocationError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
 
   // Staff options mirror the web portal's StaffOption shape
   const staffOptions = (staff || [])
@@ -1036,6 +1067,10 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
     return agOk && znOk
   })
   const todayRecords = scopedRecords.filter(isToday)
+  const filteredTodayRecords = todayRecords.filter((r: any) => {
+    const q = search.toLowerCase()
+    return !q || [r.staffName, r.staff_name, r.zone, r.agency, r.remarks].some((v) => String(v || '').toLowerCase().includes(q))
+  })
   const selfStaff = staffOptions.find((s: any) => s.id === Number(me?.staffId)) || null
   const selfRecord = todayRecords.find((r: any) => Number(r.staffId) === Number(me?.staffId)) || null
   const markedIds = new Set(todayRecords.map((r: any) => Number(r.staffId)).filter((n: number) => !isNaN(n)))
@@ -1353,8 +1388,14 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
 
       {/* Today's Records */}
       <Card>
-        <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Today's Records ({todayRecords.length})</Text>
-        {todayRecords.map((r: any, i: number) => {
+        <View style={styles.searchRow}>
+          <View style={[styles.inputWrap, { flex: 1 }]}>
+            <Ionicons name="search" size={16} color={colors.textMuted} />
+            <TextInput value={search} onChangeText={setSearch} placeholder="Search by staff name, zone, agency, remarks..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+          </View>
+        </View>
+        <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Today's Records ({filteredTodayRecords.length})</Text>
+        {filteredTodayRecords.map((r: any, i: number) => {
           const pf = photoFileName(r)
           return (
             <View key={r.id || i} style={styles.attendanceRecord}>

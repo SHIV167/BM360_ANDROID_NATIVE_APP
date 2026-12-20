@@ -64,7 +64,7 @@ export default function ItpoDashboard() {
 
   const filteredComplaints = complaints.filter((c) => {
     const q = search.toLowerCase()
-    const mq = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q)
+    const mq = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.agency_name || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
     const ms = statusFilter === 'All' || (statusFilter === 'PENDING' ? c.status !== 'COMPLETED' && c.status !== 'RESOLVED' : c.status === statusFilter)
     return mq && ms
   })
@@ -146,7 +146,7 @@ export default function ItpoDashboard() {
             <View style={styles.searchRow}>
               <View style={[styles.inputWrap, { flex: 1 }]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
-                <TextInput value={search} onChangeText={setSearch} placeholder="Search complaints..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+                <TextInput value={search} onChangeText={setSearch} placeholder="Search by title, description, zone, agency, service..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
               </View>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: spacing.md }}>

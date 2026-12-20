@@ -3,11 +3,13 @@ import { View, Text, ScrollView, TouchableOpacity, TextInput, RefreshControl, St
 import { DashboardShell } from '../components/DashboardShell'
 import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, Toast } from '../components/ui'
 import { ModernLoader } from '../components/ModernLoader'
+import ZoneSelectModal from '../components/ZoneSelectModal'
 import { api, photoUrl } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
 import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
 import { Ionicons } from '@expo/vector-icons'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 
 type Tab = 'overview' | 'complaints' | 'zones' | 'notifications'
 const TABS = [
@@ -32,6 +34,8 @@ export default function OfficialDashboard() {
   const [showForm, setShowForm] = useState(false)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
+  const [operationalZone, setOperationalZone] = useState('All Zones')
+  const [zoneModalOpen, setZoneModalOpen] = useState(false)
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => setToast({ msg, type })
 
@@ -63,6 +67,13 @@ export default function OfficialDashboard() {
 
   useEffect(() => { load() }, [load])
 
+  // Load saved operational zone from AsyncStorage
+  useEffect(() => {
+    AsyncStorage.getItem('bm360_operational_zone').then((z) => {
+      if (z) setOperationalZone(z === 'All Campus Zones (Entire Complex)' ? 'All Zones' : z)
+    })
+  }, [])
+
   const zonesList: string[] = official
     ? (Array.isArray(official.zones) ? official.zones : String(official.zones || '').split(',').map((z: string) => z.trim()).filter(Boolean))
     : []
@@ -75,7 +86,7 @@ export default function OfficialDashboard() {
   const pending = myComplaints.filter((c) => c.status !== 'COMPLETED' && c.status !== 'RESOLVED')
   const filtered = myComplaints.filter((c) => {
     const q = search.toLowerCase()
-    const mq = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q)
+    const mq = !q || (c.title || '').toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q) || (c.zone || '').toLowerCase().includes(q) || (c.service || c.complaint_type || '').toLowerCase().includes(q) || (c.reporter_name || c.reported_by || '').toLowerCase().includes(q)
     const ms = statusFilter === 'All' || (statusFilter === 'PENDING' ? c.status !== 'COMPLETED' && c.status !== 'RESOLVED' : c.status === statusFilter)
     return mq && ms
   })
@@ -113,7 +124,11 @@ export default function OfficialDashboard() {
           <>
             <View style={styles.zoneBanner}>
               <Ionicons name="pin" size={16} color="#fff" />
-              <Text style={styles.zoneBannerText}>{isAllZones ? 'All Campus Zones (Entire Complex)' : zonesList.join(', ') || 'No zones assigned'}</Text>
+              <Text style={styles.zoneBannerText}>{operationalZone}</Text>
+              <TouchableOpacity onPress={() => setZoneModalOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, marginLeft: spacing.sm }}>
+                <Ionicons name="create" size={12} color="#fff" />
+                <Text style={{ fontSize: 11, fontWeight: '600', color: '#fff' }}>Change</Text>
+              </TouchableOpacity>
             </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
               <View style={{ width: '48%' }}><StatCard label="Total Complaints" value={myComplaints.length} icon="chatbox-ellipses" color={colors.primary} /></View>
@@ -132,7 +147,7 @@ export default function OfficialDashboard() {
             <View style={styles.searchRow}>
               <View style={[styles.inputWrap, { flex: 1 }]}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />
-                <TextInput value={search} onChangeText={setSearch} placeholder="Search complaints..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
+                <TextInput value={search} onChangeText={setSearch} placeholder="Search by title, description, zone, service..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
               </View>
               <Button title="New" icon="add" onPress={() => setShowForm(true)} style={{ width: 76, height: 42 }} />
             </View>
@@ -192,6 +207,19 @@ export default function OfficialDashboard() {
       <ComplaintDetailModal complaint={detail} visible={!!detail} onClose={() => setDetail(null)} showToast={showToast} onStatusChange={() => load()} onDelete={() => { setComplaints(complaints.filter((c) => c.id !== detail.id)); load() }} />
       <NewComplaintModal visible={showForm} onClose={() => setShowForm(false)} official={official} zones={zones} zonesList={zonesList} isAllZones={isAllZones}
         onCreated={() => { setShowForm(false); showToast('Complaint registered'); load() }} showToast={showToast} />
+      <ZoneSelectModal
+        visible={zoneModalOpen}
+        onClose={() => setZoneModalOpen(false)}
+        currentZone={operationalZone}
+        allowedZones={zonesList}
+        onConfirm={(zone) => {
+          const z = zone === 'All Campus Zones (Entire Complex)' ? 'All Zones (Entire Complex)' : zone
+          setOperationalZone(z)
+          AsyncStorage.setItem('bm360_operational_zone', z)
+          setZoneModalOpen(false)
+          showToast(`Zone switched to ${z}`, 'info')
+        }}
+      />
     </DashboardShell>
   )
 }

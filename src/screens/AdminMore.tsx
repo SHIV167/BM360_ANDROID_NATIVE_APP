@@ -29,7 +29,7 @@ const VIEW_TITLES: Record<ViewKey, string> = {
   activity: 'Activity Logs',
 }
 
-export default function AdminMore({ complaints, zones, agencies, officials, attendance, onChanged, showToast }: any) {
+export default function AdminMore({ complaints, zones, agencies, officials, onChanged, showToast }: any) {
   const [view, setView] = useState<ViewKey>('hub')
   const [refreshing, setRefreshing] = useState(false)
 
@@ -57,7 +57,7 @@ export default function AdminMore({ complaints, zones, agencies, officials, atte
             ))}
           </View>
         )}
-        {view === 'reports' && <ReportsView complaints={complaints} attendance={attendance} zones={zones} agencies={agencies} />}
+        {view === 'reports' && <ReportsView complaints={complaints} zones={zones} agencies={agencies} />}
         {view === 'qr' && <QrManager zones={zones} agencies={agencies} showToast={showToast} onChanged={reload} />}
         {view === 'escalation' && <EscalationSettings showToast={showToast} />}
         {view === 'masterdata' && <MasterData zones={zones} showToast={showToast} onChanged={reload} />}
@@ -103,12 +103,11 @@ function groupCount(items: any[], keyFn: (c: any) => string): { label: string; c
     .map(([label, count], i) => ({ label, count, color: palette[i % palette.length] }))
 }
 
-function ReportsView({ complaints, attendance, zones, agencies }: any) {
+function ReportsView({ complaints, zones, agencies }: any) {
   const total = complaints.length
   const done = complaints.filter(isDone).length
   const pending = total - done
   const inProgress = complaints.filter((c: any) => c.status === 'IN_PROGRESS').length
-  const todayAtt = (attendance || []).filter((r: any) => new Date(r.marked_at || r.dateTime || r.timestamp).toDateString() === new Date().toDateString()).length
   const resolved = complaints.filter((c: any) => c.status === 'RESOLVED' || c.status === 'COMPLETED')
   const avgMin = resolved.length
     ? Math.round(resolved.reduce((s: number, c: any) => {
@@ -127,8 +126,6 @@ function ReportsView({ complaints, attendance, zones, agencies }: any) {
         <View style={{ width: '48%' }}><StatCard label="Completed" value={done} icon="checkmark-done" color={colors.success} /></View>
         <View style={{ width: '48%' }}><StatCard label="Resolution Rate" value={total ? `${Math.round((done / total) * 100)}%` : '—'} icon="stats-chart" color={colors.accent} /></View>
         <View style={{ width: '48%' }}><StatCard label="Avg Resolution" value={avgMin != null ? `${avgMin}m` : '—'} icon="timer" color={colors.tealDeep} /></View>
-        <View style={{ width: '48%' }}><StatCard label="Today's Attendance" value={todayAtt} icon="calendar" color={colors.success} /></View>
-        <View style={{ width: '48%' }}><StatCard label="Attendance Records" value={(attendance || []).length} icon="people" color={colors.info} /></View>
       </View>
 
       <Breakdown title="Complaints by Status" rows={[
@@ -141,7 +138,7 @@ function ReportsView({ complaints, attendance, zones, agencies }: any) {
       <Breakdown title="By Zone" rows={groupCount(complaints, (c) => c.zone)} />
       <Breakdown title="By Agency" rows={groupCount(complaints, (c) => c.agency_name)} />
       <Breakdown title="By Priority" rows={groupCount(complaints, (c) => c.priority || 'MEDIUM')} />
-      <Text style={styles.footnote}>{zones?.length || 0} zones · {agencies?.length || 0} agencies · {attendance?.length || 0} attendance records</Text>
+      <Text style={styles.footnote}>{zones?.length || 0} zones · {agencies?.length || 0} agencies</Text>
     </>
   )
 }
