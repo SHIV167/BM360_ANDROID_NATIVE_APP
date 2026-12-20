@@ -6,10 +6,13 @@ import {
 import * as Location from 'expo-location'
 import { useRouter } from 'expo-router'
 import { DashboardShell } from '../components/DashboardShell'
-import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, Toast, PhotoGallery } from '../components/ui'
+import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, PhotoGallery } from '../components/ui'
 import { QRScanner } from '../components/QRScanner'
 import { ModernLoader } from '../components/ModernLoader'
 import ZoneSelectModal from '../components/ZoneSelectModal'
+import { ErrorAlertModal } from '../components/ErrorAlertModal'
+import { ComplaintRegistrationModal } from '../components/ComplaintRegistrationModal'
+import { ProfileScreen } from '../components/ProfileScreen'
 import { api, photoUrl, uriToDataUrl } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
 import { colors, spacing } from '../lib/theme'
@@ -21,6 +24,7 @@ import * as Print from 'expo-print'
 import * as Sharing from 'expo-sharing'
 import * as FileSystem from 'expo-file-system/legacy'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { showToast as showAppToast } from '../lib/toastConfig'
 
 type Tab = 'complaints' | 'attendance' | 'profile'
 const TABS = [
@@ -47,7 +51,6 @@ export default function AgencyDashboard() {
   const [attendance, setAttendance] = useState<any[]>([])
   const sessionRoleLabel = ['Agency Manager', 'Agency Supervisor', 'Field Staff'].includes(session?.role || '') ? session?.role : 'Field Staff'
   const [me, setMe] = useState<any>({ name: session?.name || '', role: sessionRoleLabel, agency: '', agencyId: session?.agencyId ?? null, zones: [] as string[] })
-  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null)
   const [detail, setDetail] = useState<any>(null)
   const [showForm, setShowForm] = useState(false)
   const [search, setSearch] = useState('')
@@ -56,8 +59,12 @@ export default function AgencyDashboard() {
   const [currentZone, setCurrentZone] = useState('')
   const [dateFilter, setDateFilter] = useState('Last 7 Days')
   const [zoneModalOpen, setZoneModalOpen] = useState(false)
+  const [showErrorAlert, setShowErrorAlert] = useState(false)
+  const [showNewComplaintModal, setShowNewComplaintModal] = useState(false)
 
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => setToast({ msg, type })
+  const showToast = (msg: string, type: 'success' | 'error' | 'info' | 'validation' = 'success') => {
+    showAppToast(msg, type)
+  }
 
   const handleTabChange = (newTab: string) => {
     if (newTab === tab) return
@@ -199,7 +206,6 @@ export default function AgencyDashboard() {
       pendingCount={pending.length}
       loading={tabLoading}
     >
-      {toast && <Toast message={toast.msg} type={toast.type} onHide={() => setToast(null)} />}
       <ScrollView
         style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: 30 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load() }} tintColor={colors.primary} />}
@@ -222,7 +228,10 @@ export default function AgencyDashboard() {
             {/* Complaint Overview */}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md }}>
               <Text style={styles.sectionTitle}>Complaint Overview</Text>
-              <Button title="+ New Complaint" icon="add" onPress={() => setShowForm(true)} style={{ height: 36 }} />
+              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                <Button title="+ New Complaint" icon="add" onPress={() => setShowNewComplaintModal(true)} style={{ height: 36 }} />
+                <Button title="Test Error" icon="alert" variant="danger" onPress={() => setShowErrorAlert(true)} style={{ height: 36 }} />
+              </View>
             </View>
 
             {/* Date filters */}
@@ -289,45 +298,15 @@ export default function AgencyDashboard() {
         )}
 
         {tab === 'profile' && (
-          <>
-            {/* User Card */}
-            <Card style={{ alignItems: 'center', padding: spacing.lg, marginBottom: spacing.md }}>
-              <View style={styles.profileAvatar}>
-                <Text style={styles.profileAvatarText}>{(me.name || 'U').split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase()}</Text>
-              </View>
-              <Text style={styles.profileName}>{me.name}</Text>
-              <View style={styles.roleBadge}>
-                <Text style={styles.roleBadgeText}>{me.role}</Text>
-              </View>
-              <View style={styles.statusBadge}>
-                <View style={styles.statusDot} />
-                <Text style={styles.statusText}>ACTIVE</Text>
-              </View>
-            </Card>
-
-            {/* Role & Assignment Section */}
-            <Card style={{ marginBottom: spacing.md }}>
-              <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Role & Assignment</Text>
-              <DetailRow label="Organisation" value={me.agency || 'Soni Facility Management'} />
-              <DetailRow label="Operational Zone" value={myZones.join(', ') || 'All Zones'} />
-              <DetailRow label="Description" value="Field supervision and verification" />
-            </Card>
-
-            {/* Personal & Account Info Section */}
-            <Card style={{ marginBottom: spacing.md }}>
-              <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Personal & Account Info</Text>
-              <DetailRow label="Login ID" value={session?.uid || ''} />
-              <DetailRow label="Mobile Number" value={session?.uid || ''} />
-              <DetailRow label="Tenant Name" value="Bharat Mandapam 360 Operations" />
-              <DetailRow label="Timezone" value="Asia/Kolkata" />
-            </Card>
-
-            {/* Logout Button */}
-            <Button title="Log Out from Account" icon="log-out-outline" variant="danger" onPress={async () => {
+          <ProfileScreen
+            me={me}
+            session={session}
+            myZones={myZones}
+            onLogout={async () => {
               await logout()
               router.replace('/login')
-            }} />
-          </>
+            }}
+          />
         )}
       </ScrollView>
 
@@ -345,6 +324,7 @@ export default function AgencyDashboard() {
         agencies={agencies}
         canAssign={canManage}
         onChanged={load}
+        staff={myStaff}
       />
       {/* New complaint form */}
       <NewComplaintModal
@@ -366,6 +346,38 @@ export default function AgencyDashboard() {
           setZoneModalOpen(false)
           showToast(`Zone switched to ${z}`, 'info')
         }}
+      />
+
+      {/* Error Alert Modal */}
+      <ErrorAlertModal
+        visible={showErrorAlert}
+        onClose={() => setShowErrorAlert(false)}
+        title="Login Error"
+        message="Ambiguous login. Use the account login name."
+      />
+
+      {/* New Complaint Registration Modal */}
+      <ComplaintRegistrationModal
+        visible={showNewComplaintModal}
+        onClose={() => setShowNewComplaintModal(false)}
+        onSubmit={async (data) => {
+          try {
+            await api.post('/api/complaints', {
+              title: data.instructions?.slice(0, 100) || 'Operational Complaint',
+              description: data.instructions,
+              zone: data.zone,
+              sub_area: data.subArea,
+              service: data.service,
+              priority: data.priority === 'P1' ? 'CRITICAL' : 'HIGH',
+              photos: data.image ? [data.image] : [],
+            })
+            showToast('Complaint registered successfully')
+            load()
+          } catch (e: any) {
+            showToast(e.message || 'Failed to register complaint', 'error')
+          }
+        }}
+        zones={zones}
       />
     </DashboardShell>
   )
@@ -448,12 +460,13 @@ function ComplaintRow({ c, onPress, sla }: { c: any; onPress: () => void; sla?: 
   )
 }
 
-function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToast, onDelete, zones, me, session, agencies, canAssign, onChanged }: { complaint: any; visible: boolean; onClose: () => void; onComplete: (photos: any[]) => void; showToast: (m: string, t?: 'success' | 'error' | 'info') => void; onDelete?: (id: number) => void; zones?: any[]; me?: any; session?: any; agencies?: any[]; canAssign?: boolean; onChanged?: () => void }) {
+function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToast, onDelete, zones, me, session, agencies, canAssign, onChanged, staff }: { complaint: any; visible: boolean; onClose: () => void; onComplete: (photos: any[]) => void; showToast: (m: string, t?: 'success' | 'error' | 'info' | 'validation') => void; onDelete?: (id: number) => void; zones?: any[]; me?: any; session?: any; agencies?: any[]; canAssign?: boolean; onChanged?: () => void; staff?: any[] }) {
   const [photos, setPhotos] = useState<any[]>([])
   const [uploading, setUploading] = useState(false)
   const [completing, setCompleting] = useState(false)
   const [assigning, setAssigning] = useState(false)
   const [tab, setTab] = useState<'details' | 'photos' | 'actions'>('details')
+  const [showAttendanceModal, setShowAttendanceModal] = useState(false)
 
   useEffect(() => {
     setPhotos([])
@@ -476,7 +489,7 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
 
   const doComplete = async () => {
     const existing = photosOf(complaint).length
-    if (!existing && !photos.length) { showToast('Evidence photo required before completion', 'error'); return }
+    if (!existing && !photos.length) { showToast('Evidence photo required before completion', 'validation'); return }
     setCompleting(true)
     if (photos.length) {
       setUploading(true)
@@ -718,6 +731,10 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
             </View>
           )}
 
+          <Text style={[styles.sectionTitle, { marginTop: spacing.lg }]}>Attendance</Text>
+          <Text style={styles.itemSub}>Mark your attendance for this complaint work</Text>
+          <Button title="Mark Attendance" icon="calendar" variant="outline" onPress={() => setShowAttendanceModal(true)} style={{ marginBottom: spacing.sm }} />
+
           {canDelete && (
             <>
               <Text style={[styles.sectionTitle, { marginTop: spacing.lg }]}>Danger Zone</Text>
@@ -726,7 +743,215 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
           )}
         </ScrollView>
       )}
+
+      {/* Quick Attendance Modal */}
+      <AppModal visible={showAttendanceModal} onClose={() => setShowAttendanceModal(false)} title="Mark Attendance">
+        <QuickAttendanceModalContent
+          me={me}
+          complaint={complaint}
+          session={session}
+          showToast={showToast}
+          onClose={() => setShowAttendanceModal(false)}
+          onDone={() => { setShowAttendanceModal(false); onChanged?.() }}
+        />
+      </AppModal>
     </AppModal>
+  )
+}
+
+function QuickAttendanceModalContent({ me, complaint, session, showToast, onClose, onDone }: any) {
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [photoBase64, setPhotoBase64] = useState<string | null>(null)
+  const [remarks, setRemarks] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [location, setLocation] = useState<{ lat: number; lng: number; accuracy: number } | null>(null)
+  const [locationError, setLocationError] = useState<string | null>(null)
+
+  const getCurrentLocation = async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync()
+      if (status !== 'granted') {
+        setLocationError('Location permission denied')
+        return null
+      }
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+      setLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy || 0 })
+      setLocationError(null)
+      return { lat: loc.coords.latitude, lng: loc.coords.longitude, accuracy: loc.coords.accuracy || 0 }
+    } catch (e: any) {
+      setLocationError(e.message || 'Failed to get location')
+      return null
+    }
+  }
+
+  const takePhoto = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync()
+    if (!perm.granted) { showToast('Camera permission required', 'error'); return }
+    const res = await ImagePicker.launchCameraAsync({
+      quality: 0.6,
+      cameraType: ImagePicker.CameraType.front,
+    })
+    if (!res.canceled) {
+      const a = res.assets[0]
+      try {
+        const blob = await (await fetch(a.uri)).blob()
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          const b64 = reader.result as string
+          setPhotoBase64(b64)
+          setPhoto(a.uri)
+        }
+        reader.onerror = () => {
+          showToast('Failed to process photo', 'error')
+          setPhoto(null)
+          setPhotoBase64(null)
+        }
+        reader.readAsDataURL(blob)
+      } catch (e: any) {
+        showToast('Failed to process photo', 'error')
+        setPhoto(null)
+        setPhotoBase64(null)
+      }
+    }
+  }
+
+  const markAttendance = async () => {
+    if (!photoBase64) {
+      showToast('Photo is mandatory — capture a photo with the camera first', 'error')
+      return
+    }
+    setSaving(true)
+    setLocationError(null)
+    try {
+      const loc = await getCurrentLocation()
+      const gpsString = loc ? `${loc.lat},${loc.lng}` : ''
+      const accuracy = loc ? `${Math.round(loc.accuracy)}m` : ''
+
+      await api.post('/api/attendance', {
+        staffId: me.staffId,
+        staffName: me.name,
+        zone: complaint.zone || '',
+        timestamp: new Date().toISOString(),
+        gps: gpsString,
+        accuracy: accuracy,
+        photo: photoBase64 || undefined,
+        mobile: session?.uid || '',
+        agency: me.agency || '',
+        remarks: remarks || `Complaint work: ${complaint.public_id || '#' + complaint.id}`,
+      })
+
+      showToast('Attendance marked successfully')
+      setPhoto(null)
+      setPhotoBase64(null)
+      setRemarks('')
+      setLocation(null)
+      onDone()
+    } catch (e: any) {
+      showToast(e.message || 'Failed to mark attendance', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <ScrollView style={{ maxHeight: '70%' }}>
+      {/* Staff Info */}
+      <Card style={{ marginBottom: spacing.md, padding: spacing.md }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={[styles.avatar, { width: 48, height: 48, marginRight: 12, backgroundColor: colors.primary }]}>
+            <Text style={styles.avatarText}>{(me.name || 'U').slice(0, 2).toUpperCase()}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>{me.name}</Text>
+            <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>{me.role} • {me.agency}</Text>
+          </View>
+        </View>
+      </Card>
+
+      {/* Complaint Reference */}
+      <Card style={{ marginBottom: spacing.md, padding: spacing.md, backgroundColor: colors.infoBg, borderColor: colors.info, borderWidth: 1 }}>
+        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.info, textTransform: 'uppercase', marginBottom: 4 }}>Complaint Reference</Text>
+        <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text }}>{complaint.public_id || `#${complaint.id}`}</Text>
+        <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }} numberOfLines={1}>{complaint.title || complaint.description?.slice(0, 50)}</Text>
+      </Card>
+
+      {/* Remarks */}
+      <View style={{ marginBottom: spacing.md }}>
+        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: spacing.sm }}>
+          Remarks (Optional)
+        </Text>
+        <TextInput
+          value={remarks}
+          onChangeText={setRemarks}
+          placeholder="Add any notes..."
+          placeholderTextColor={colors.textMuted}
+          style={[styles.modernInput, { height: 80 }]}
+          multiline
+          textAlignVertical="top"
+        />
+      </View>
+
+      {/* Location Status */}
+      {locationError ? (
+        <View style={[styles.modernStatusBox, { backgroundColor: colors.dangerBg, borderColor: colors.danger }]}>
+          <Ionicons name="warning" size={18} color={colors.danger} />
+          <Text style={[styles.modernStatusText, { color: colors.danger }]}>{locationError}</Text>
+        </View>
+      ) : location ? (
+        <View style={[styles.modernStatusBox, { backgroundColor: colors.successBg, borderColor: colors.success }]}>
+          <Ionicons name="location" size={18} color={colors.success} />
+          <Text style={[styles.modernStatusText, { color: colors.success }]}>
+            Location captured • {Math.round(location.accuracy)}m accuracy
+          </Text>
+        </View>
+      ) : (
+        <View style={[styles.modernStatusBox, { backgroundColor: colors.infoBg, borderColor: colors.info }]}>
+          <Ionicons name="information-circle" size={18} color={colors.info} />
+          <Text style={[styles.modernStatusText, { color: colors.info }]}>
+            Location captured on submit
+          </Text>
+        </View>
+      )}
+
+      {/* Photo Capture */}
+      <View style={{ marginVertical: spacing.md }}>
+        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: spacing.sm }}>
+          Photo Evidence <Text style={{ color: colors.danger }}>*</Text>
+        </Text>
+        <TouchableOpacity onPress={takePhoto} style={styles.modernPhotoBox}>
+          {photo ? (
+            <>
+              <Image source={{ uri: photo }} style={styles.modernPhotoPreview} resizeMode="cover" />
+              <View style={styles.modernPhotoOverlay}>
+                <View style={{ backgroundColor: colors.success, width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="checkmark" size={28} color="#fff" />
+                </View>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#fff', marginTop: 8 }}>Photo Captured</Text>
+                <Text style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)' }}>Tap to retake</Text>
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={styles.modernPhotoIcon}>
+                <Ionicons name="camera" size={32} color={colors.primary} />
+              </View>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text, marginTop: 12 }}>Capture Photo</Text>
+              <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 4 }}>Front camera • Required</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Submit Button */}
+      <Button
+        title="Mark Attendance"
+        icon="checkmark"
+        loading={saving}
+        disabled={!photoBase64}
+        onPress={markAttendance}
+        style={{ height: 50, borderRadius: 12 }}
+      />
+    </ScrollView>
   )
 }
 
@@ -790,9 +1015,9 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
   }
 
   const submit = async () => {
-    if (!desc.trim()) { showToast('Complaint details are required', 'error'); return }
-    if (!zone && allowedZones.length) { showToast('Please select a zone', 'error'); return }
-    if (selectedServices.length === 0) { showToast('Please select at least one service', 'error'); return }
+    if (!desc.trim()) { showToast('Complaint details are required', 'validation'); return }
+    if (!zone && allowedZones.length) { showToast('Please select a zone', 'validation'); return }
+    if (selectedServices.length === 0) { showToast('Please select at least one service', 'validation'); return }
     setSaving(true)
     try {
       const photoData = (await Promise.all(photos.map((p) => uriToDataUrl(p.uri).catch(() => null)))).filter(Boolean)
@@ -1101,7 +1326,10 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
   const takePhoto = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync()
     if (!perm.granted) { showToast('Camera permission required', 'error'); return }
-    const res = await ImagePicker.launchCameraAsync({ quality: 0.6 })
+    const res = await ImagePicker.launchCameraAsync({
+      quality: 0.6,
+      cameraType: ImagePicker.CameraType.front,
+    })
     if (!res.canceled) {
       const a = res.assets[0]
       try {
@@ -1254,113 +1482,135 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
 
   return (
     <>
-      <Card style={{ marginBottom: spacing.md }}>
-        <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Mark Attendance</Text>
+      <Card style={{ marginBottom: spacing.md, backgroundColor: '#fff', borderRadius: 16, overflow: 'hidden', borderWidth: 0, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 }}>
+        <View style={{ backgroundColor: colors.primary, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="calendar" size={20} color="#fff" />
+            <Text style={{ fontSize: 16, fontWeight: '700', color: '#fff' }}>Mark Attendance</Text>
+          </View>
+          <View style={{ backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+            <Text style={{ fontSize: 11, fontWeight: '600', color: '#fff' }}>{todayRecords.length} Today</Text>
+          </View>
+        </View>
 
-        {/* Staff Selection — self-only users see their own card; manager/admin pick staff */}
-        <View style={{ marginBottom: spacing.md }}>
-          <Text style={styles.label}>{isSelfOnly ? 'Your Attendance' : 'Attendance For'}</Text>
+        {/* Staff Selection */}
+        <View style={{ marginBottom: spacing.lg }}>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: spacing.sm }}>
+            {isSelfOnly ? 'Your Attendance' : 'Attendance For'}
+          </Text>
           {isSelfOnly ? (
-            <View style={styles.selectBox}>
+            <View style={[styles.modernSelectBox, { backgroundColor: colors.successBg, borderColor: colors.success }]}>
               {selfStaff ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                  <View style={[styles.avatar, { width: 32, height: 32, marginRight: 10 }]}>
+                  <View style={[styles.avatar, { width: 40, height: 40, marginRight: 12, backgroundColor: colors.success }]}>
                     <Text style={styles.avatarText}>{(selfStaff.name || 'U').slice(0, 2).toUpperCase()}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{selfStaff.name}</Text>
-                    <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 1 }}>{selfStaff.zone}{selfStaff.agency ? ` • ${selfStaff.agency}` : ''}</Text>
+                    <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>{selfStaff.name}</Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>{selfStaff.zone}{selfStaff.agency ? ` • ${selfStaff.agency}` : ''}</Text>
                   </View>
                 </View>
               ) : (
                 <Text style={{ color: colors.textMuted, fontSize: 14, flex: 1 }}>Your staff profile not found</Text>
               )}
-              {selfRecord && <Ionicons name="checkmark-circle" size={18} color={colors.success} />}
+              {selfRecord && <Ionicons name="checkmark-circle" size={24} color={colors.success} />}
             </View>
           ) : (
-            <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.selectBox} disabled={!availableStaff.length}>
+            <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.modernSelectBox} disabled={!availableStaff.length}>
               <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
                 {detectedStaff ? (
                   <>
-                    <View style={[styles.avatar, { width: 32, height: 32, marginRight: 10 }]}>
+                    <View style={[styles.avatar, { width: 40, height: 40, marginRight: 12, backgroundColor: colors.primary }]}>
                       <Text style={styles.avatarText}>{(detectedStaff.name || 'U').slice(0, 2).toUpperCase()}</Text>
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>{detectedStaff.name}</Text>
-                      <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 1 }}>{detectedStaff.zone}{detectedStaff.agency ? ` • ${detectedStaff.agency}` : ''}</Text>
+                      <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>{detectedStaff.name}</Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>{detectedStaff.zone}{detectedStaff.agency ? ` • ${detectedStaff.agency}` : ''}</Text>
                     </View>
                   </>
                 ) : (
                   <Text style={{ color: colors.textMuted, fontSize: 14, flex: 1 }}>All staff marked today</Text>
                 )}
               </View>
-              {availableStaff.length > 0 && <Ionicons name="chevron-down" size={16} color={colors.textMuted} />}
+              {availableStaff.length > 0 && <Ionicons name="chevron-down" size={20} color={colors.textMuted} />}
             </TouchableOpacity>
           )}
           {selfRecord ? (
-            <Text style={{ fontSize: 11, color: colors.success, marginTop: -spacing.sm, marginBottom: spacing.sm, fontWeight: '600' }}>
-              Marked today at {recordTime(selfRecord)}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.sm }}>
+              <Ionicons name="time" size={14} color={colors.success} />
+              <Text style={{ fontSize: 12, color: colors.success, fontWeight: '600' }}>
+                Marked today at {recordTime(selfRecord)}
+              </Text>
+            </View>
           ) : markedIds.size > 0 && availableStaff.length > 0 && !isSelfOnly ? (
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: -spacing.sm, marginBottom: spacing.sm }}>
+            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: spacing.sm }}>
               {markedIds.size} staff already marked today — auto-skipped.
             </Text>
           ) : null}
         </View>
 
         {/* Remarks */}
-        <View style={{ marginBottom: spacing.md }}>
-          <Text style={styles.label}>Remarks (Optional)</Text>
+        <View style={{ marginBottom: spacing.lg }}>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: spacing.sm }}>
+            Remarks (Optional)
+          </Text>
           <TextInput
             value={remarks}
             onChangeText={setRemarks}
             placeholder="Add any notes..."
             placeholderTextColor={colors.textMuted}
-            style={styles.textInput}
+            style={[styles.modernInput, { height: 80 }]}
+            multiline
+            textAlignVertical="top"
           />
         </View>
 
         {/* Location Status */}
         {locationError ? (
-          <View style={[styles.locationStatus, { backgroundColor: colors.dangerBg, borderColor: colors.danger }]}>
-            <Ionicons name="warning" size={16} color={colors.danger} />
-            <Text style={[styles.locationStatusText, { color: colors.danger }]}>{locationError}</Text>
+          <View style={[styles.modernStatusBox, { backgroundColor: colors.dangerBg, borderColor: colors.danger }]}>
+            <Ionicons name="warning" size={18} color={colors.danger} />
+            <Text style={[styles.modernStatusText, { color: colors.danger }]}>{locationError}</Text>
           </View>
         ) : location ? (
-          <View style={[styles.locationStatus, { backgroundColor: colors.successBg, borderColor: colors.success }]}>
-            <Ionicons name="location" size={16} color={colors.success} />
-            <Text style={[styles.locationStatusText, { color: colors.success }]}>
+          <View style={[styles.modernStatusBox, { backgroundColor: colors.successBg, borderColor: colors.success }]}>
+            <Ionicons name="location" size={18} color={colors.success} />
+            <Text style={[styles.modernStatusText, { color: colors.success }]}>
               Location captured • {Math.round(location.accuracy)}m accuracy
             </Text>
           </View>
         ) : (
-          <View style={[styles.locationStatus, { backgroundColor: colors.infoBg, borderColor: colors.info }]}>
-            <Ionicons name="information-circle" size={16} color={colors.info} />
-            <Text style={[styles.locationStatusText, { color: colors.info }]}>
+          <View style={[styles.modernStatusBox, { backgroundColor: colors.infoBg, borderColor: colors.info }]}>
+            <Ionicons name="information-circle" size={18} color={colors.info} />
+            <Text style={[styles.modernStatusText, { color: colors.info }]}>
               Location captured on submit
             </Text>
           </View>
         )}
 
-        {/* Photo Capture — mandatory, camera only */}
-        <View style={{ marginVertical: spacing.md }}>
-          <Text style={styles.label}>Photo Evidence <Text style={{ color: colors.danger }}>*</Text></Text>
-          <TouchableOpacity onPress={takePhoto} style={styles.photoCaptureBox}>
+        {/* Photo Capture */}
+        <View style={{ marginVertical: spacing.lg }}>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: spacing.sm }}>
+            Photo Evidence <Text style={{ color: colors.danger }}>*</Text>
+          </Text>
+          <TouchableOpacity onPress={takePhoto} style={styles.modernPhotoBox}>
             {photo ? (
               <>
-                <Image source={{ uri: photo }} style={styles.photoCapturePreview} resizeMode="cover" />
-                <View style={styles.photoCaptureOverlay}>
-                  <Ionicons name="checkmark-circle" size={24} color={colors.success} />
-                  <Text style={styles.photoCaptureText}>Photo Captured</Text>
+                <Image source={{ uri: photo }} style={styles.modernPhotoPreview} resizeMode="cover" />
+                <View style={styles.modernPhotoOverlay}>
+                  <View style={{ backgroundColor: colors.success, width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="checkmark" size={28} color="#fff" />
+                  </View>
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: '#fff', marginTop: 8 }}>Photo Captured</Text>
+                  <Text style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)' }}>Tap to retake</Text>
                 </View>
               </>
             ) : (
               <>
-                <View style={styles.photoCaptureIcon}>
-                  <Ionicons name="camera" size={28} color={colors.primary} />
+                <View style={styles.modernPhotoIcon}>
+                  <Ionicons name="camera" size={32} color={colors.primary} />
                 </View>
-                <Text style={styles.photoCaptureTitle}>Capture Photo</Text>
-                <Text style={styles.photoCaptureDesc}>Required — camera only</Text>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text, marginTop: 12 }}>Capture Photo</Text>
+                <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 4 }}>Front camera • Required</Text>
               </>
             )}
           </TouchableOpacity>
@@ -1375,52 +1625,69 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
           loading={saving}
           disabled={!detectedStaff || !photoBase64 || (isSelfOnly && !!selfRecord)}
           onPress={mark}
+          style={{ height: 50, borderRadius: 12 }}
         />
       </Card>
 
       {/* Export — Admin only */}
       {canExport && (
         <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
-          <Button title="Download PDF" variant="outline" icon="document-text-outline" onPress={() => exportAttendance('pdf')} style={{ flex: 1 }} />
-          <Button title="Download Excel" variant="outline" icon="grid-outline" onPress={() => exportAttendance('csv')} style={{ flex: 1 }} />
+          <Button title="Download PDF" variant="outline" icon="document-text-outline" onPress={() => exportAttendance('pdf')} style={{ flex: 1, height: 44, borderRadius: 12 }} />
+          <Button title="Download Excel" variant="outline" icon="grid-outline" onPress={() => exportAttendance('csv')} style={{ flex: 1, height: 44, borderRadius: 12 }} />
         </View>
       )}
 
       {/* Today's Records */}
-      <Card>
+      <Card style={{ borderRadius: 16, borderWidth: 0, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 3 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md }}>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            Today's Records ({filteredTodayRecords.length})
+          </Text>
+        </View>
         <View style={styles.searchRow}>
-          <View style={[styles.inputWrap, { flex: 1 }]}>
-            <Ionicons name="search" size={16} color={colors.textMuted} />
+          <View style={[styles.inputWrap, { flex: 1, backgroundColor: '#F9FAFB', borderRadius: 10, borderWidth: 1, borderColor: colors.border }]}>
+            <Ionicons name="search" size={16} color={colors.textMuted} style={{ marginRight: 8 }} />
             <TextInput value={search} onChangeText={setSearch} placeholder="Search by staff ID, name, zone, agency, remarks..." placeholderTextColor={colors.textMuted} style={styles.searchInput} />
           </View>
         </View>
-        <Text style={[styles.sectionTitle, { fontSize: 13, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 }]}>Today's Records ({filteredTodayRecords.length})</Text>
         {filteredTodayRecords.map((r: any, i: number) => {
           const pf = photoFileName(r)
           return (
-            <View key={r.id || i} style={styles.attendanceRecord}>
-              {pf ? (
-                <Image source={{ uri: photoUrl(pf) || undefined }} style={{ width: 40, height: 40, borderRadius: 20 }} resizeMode="cover" />
-              ) : (
-                <View style={[styles.avatar, { backgroundColor: colors.successBg }]}>
-                  <Ionicons name="checkmark" size={16} color={colors.success} />
+            <View key={r.id || i} style={[styles.modernAttendanceRecord, i < filteredTodayRecords.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                {pf ? (
+                  <Image source={{ uri: photoUrl(pf) || undefined }} style={{ width: 48, height: 48, borderRadius: 24 }} resizeMode="cover" />
+                ) : (
+                  <View style={[styles.avatar, { width: 48, height: 48, backgroundColor: colors.successBg }]}>
+                    <Ionicons name="checkmark" size={20} color={colors.success} />
+                  </View>
+                )}
+                <View style={{ flex: 1, marginLeft: spacing.md }}>
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>{r.staffName || r.staff_name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                    <Text style={{ fontSize: 12, color: colors.textMuted }}>{r.zone}</Text>
+                    <View style={{ width: 3, height: 3, borderRadius: 1.5, backgroundColor: colors.textMuted }} />
+                    <Text style={{ fontSize: 12, color: colors.textMuted }}>{recordTime(r)}</Text>
+                  </View>
+                  {(r.accuracy || r.remarks || r.mobile) ? (
+                    <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }} numberOfLines={1}>
+                      {[
+                        r.accuracy ? 'GPS ±' + r.accuracy : null,
+                        r.mobile,
+                        (r.remarks && r.remarks !== 'Daily attendance check-in') ? r.remarks : null
+                      ].filter(Boolean).join(' • ')}
+                    </Text>
+                  ) : null}
                 </View>
-              )}
-              <View style={{ flex: 1, marginLeft: spacing.md }}>
-                <Text style={styles.itemTitle}>{r.staffName || r.staff_name}</Text>
-                <Text style={styles.itemSub}>{[r.zone, recordTime(r), r.gps].filter(Boolean).join(' • ')}</Text>
-                {(r.accuracy || r.remarks || r.mobile) ? (
-                  <Text style={styles.itemSub} numberOfLines={1}>
-                    {[r.accuracy && `GPS ±${r.accuracy}`, r.mobile, r.remarks && r.remarks !== 'Daily attendance check-in' ? r.remarks : ''].filter(Boolean).join(' • ')}
-                  </Text>
-                ) : null}
               </View>
-              {canManage && (
-                <TouchableOpacity onPress={() => { setEditRecord(r); setEditRemarks(r.remarks || ''); setEditZone(r.zone || '') }} style={{ marginLeft: spacing.sm, padding: 4 }}>
-                  <Ionicons name="create-outline" size={18} color={colors.primary} />
-                </TouchableOpacity>
-              )}
-              {pf ? <Ionicons name="image" size={18} color={colors.primary} /> : null}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {canManage && (
+                  <TouchableOpacity onPress={() => { setEditRecord(r); setEditRemarks(r.remarks || ''); setEditZone(r.zone || '') }} style={{ padding: 8, backgroundColor: colors.infoBg, borderRadius: 8 }}>
+                    <Ionicons name="create-outline" size={18} color={colors.info} />
+                  </TouchableOpacity>
+                )}
+                {pf && <Ionicons name="image" size={18} color={colors.primary} />}
+              </View>
             </View>
           )
         })}
@@ -1538,6 +1805,16 @@ const styles = StyleSheet.create({
   photoCaptureOverlay: { position: 'absolute', width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center' },
   photoCaptureText: { fontSize: 14, fontWeight: '700', color: '#fff', marginTop: 8 },
   attendanceRecord: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+  // Modern Attendance Styles
+  modernSelectBox: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, borderRadius: 12, borderWidth: 2, backgroundColor: '#fff' },
+  modernInput: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontSize: 14, color: colors.text, backgroundColor: '#fff' },
+  modernStatusBox: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 10, borderWidth: 1, marginBottom: spacing.md },
+  modernStatusText: { fontSize: 13, fontWeight: '600', marginLeft: 10, flex: 1 },
+  modernPhotoBox: { alignItems: 'center', justifyContent: 'center', height: 160, borderRadius: 12, backgroundColor: '#F9FAFB', borderWidth: 2, borderColor: colors.border, borderStyle: 'dashed', overflow: 'hidden' },
+  modernPhotoIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.primaryBg, alignItems: 'center', justifyContent: 'center' },
+  modernPhotoPreview: { position: 'absolute', width: '100%', height: '100%' },
+  modernPhotoOverlay: { position: 'absolute', width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+  modernAttendanceRecord: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: spacing.md },
   // Complaint Card Styles
   complaintCard: { marginBottom: spacing.md, backgroundColor: '#fff', borderRadius: 12, padding: spacing.md, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 2 },
   complaintHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },

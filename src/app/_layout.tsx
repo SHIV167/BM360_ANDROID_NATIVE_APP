@@ -6,6 +6,7 @@ import { AuthProvider } from '../lib/auth'
 import { colors } from '../lib/theme'
 import { registerForPushNotifications, setupNotificationListeners } from '../lib/notifications'
 import Toast from 'react-native-toast-message'
+import { toastConfig } from '../lib/toastConfig'
 
 // Prevent auto-hide so we can control when to hide
 SplashScreen.preventAutoHideAsync().catch(() => {})
@@ -38,7 +39,7 @@ export default function RootLayout() {
             animation: 'slide_from_right',
           }}
         />
-        <Toast />
+        <Toast config={toastConfig} />
       </AuthProvider>
     </SafeAreaProvider>
   )

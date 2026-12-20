@@ -8,6 +8,8 @@ import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal } from '../c
 import { api, API_BASE } from '../lib/api'
 import { colors, spacing } from '../lib/theme'
 import { Ionicons } from '@expo/vector-icons'
+import { HousekeepingWorkerRanking } from '../components/HousekeepingWorkerRanking'
+import { showToast as showAppToast } from '../lib/toastConfig'
 
 type ViewKey = 'hub' | 'reports' | 'qr' | 'escalation' | 'masterdata' | 'ranking' | 'performance' | 'activity'
 
@@ -16,7 +18,7 @@ const TOOLS: { key: Exclude<ViewKey, 'hub'>; label: string; icon: keyof typeof I
   { key: 'qr', label: 'QR Manager', icon: 'qr-code', desc: 'Zone & custom QR codes' },
   { key: 'escalation', label: 'Escalation', icon: 'git-network', desc: 'Auto-escalation rules' },
   { key: 'masterdata', label: 'Master Data', icon: 'albums', desc: 'Categories & areas' },
-  { key: 'ranking', label: 'Rankings', icon: 'trophy', desc: 'Agency performance ranking' },
+  { key: 'ranking', label: 'Worker Ranking', icon: 'people', desc: 'Housekeeping worker performance' },
   { key: 'performance', label: 'ITPO Perf.', icon: 'speedometer', desc: 'Official resolution stats' },
   { key: 'activity', label: 'Activity Logs', icon: 'list', desc: 'Audit trail of all actions' },
 ]
@@ -25,13 +27,21 @@ const isDone = (c: any) => c.status === 'COMPLETED' || c.status === 'RESOLVED'
 const VIEW_TITLES: Record<ViewKey, string> = {
   hub: 'Admin Tools', reports: 'Reports & Analytics', qr: 'QR Manager',
   escalation: 'Escalation Settings', masterdata: 'Master Data',
-  ranking: 'Housekeeping Ranking', performance: 'ITPO Performance',
+  ranking: 'Housekeeping Worker Ranking', performance: 'ITPO Performance',
   activity: 'Activity Logs',
 }
 
-export default function AdminMore({ complaints, zones, agencies, officials, onChanged, showToast }: any) {
+export default function AdminMore({ complaints, zones, agencies, officials, onChanged, showToast: propShowToast }: any) {
   const [view, setView] = useState<ViewKey>('hub')
   const [refreshing, setRefreshing] = useState(false)
+  
+  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {
+    if (propShowToast) {
+      propShowToast(msg, type)
+    } else {
+      showAppToast(msg, type)
+    }
+  }
 
   const reload = useCallback(() => { setRefreshing(true); onChanged?.(); setTimeout(() => setRefreshing(false), 600) }, [onChanged])
 
@@ -61,7 +71,7 @@ export default function AdminMore({ complaints, zones, agencies, officials, onCh
         {view === 'qr' && <QrManager zones={zones} agencies={agencies} showToast={showToast} onChanged={reload} />}
         {view === 'escalation' && <EscalationSettings showToast={showToast} />}
         {view === 'masterdata' && <MasterData zones={zones} showToast={showToast} onChanged={reload} />}
-        {view === 'ranking' && <RankingView complaints={complaints} agencies={agencies} />}
+        {view === 'ranking' && <HousekeepingWorkerRanking showToast={showToast} />}
         {view === 'performance' && <PerformanceView complaints={complaints} officials={officials} />}
         {view === 'activity' && <ActivityView />}
       </ScrollView>
@@ -210,8 +220,8 @@ function QrManager({ zones, agencies, showToast, onChanged }: any) {
   }
 
   const save = async () => {
-    if (!f.title?.trim()) { showToast('Title is required', 'error'); return }
-    if (f.type === 'complaint' && !f.zone) { showToast('Zone is required for complaint QR', 'error'); return }
+    if (!f.title?.trim()) { showToast('Title is required', 'validation'); return }
+    if (f.type === 'complaint' && !f.zone) { showToast('Zone is required for complaint QR', 'validation'); return }
     setSaving(true)
     try {
       const ag = (agencies || []).find((a: any) => a.id === f.agencyId)
@@ -418,7 +428,7 @@ function EscalationSettings({ showToast }: any) {
     setEditRule(r || 'new')
   }
   const saveRule = () => {
-    if (!er.level?.trim() || !er.escalateTo?.trim()) { showToast('Level and escalate-to are required', 'error'); return }
+    if (!er.level?.trim() || !er.escalateTo?.trim()) { showToast('Level and escalate-to are required', 'validation'); return }
     const rule = { ...er, minutes: Number(er.minutes) || 0 }
     setRules((p) => editRule === 'new' ? [...p, rule] : p.map((r) => r.id === rule.id ? rule : r))
     setDirty(true); setEditRule(null)
@@ -506,7 +516,7 @@ function MasterData({ zones, showToast, onChanged }: any) {
   const openEdit = (item: any) => setForm({ ...item })
 
   const save = async () => {
-    if (!form.name?.trim()) { showToast('Name is required', 'error'); return }
+    if (!form.name?.trim()) { showToast('Name is required', 'validation'); return }
     setSaving(true)
     try {
       const path = sub === 'categories' ? '/api/categories' : '/api/areas'
@@ -584,40 +594,6 @@ function MasterData({ zones, showToast, onChanged }: any) {
         </View>
         <Button title="Save" icon="checkmark" loading={saving} onPress={save} />
       </AppModal>
-    </>
-  )
-}
-
-/* ---------------- Housekeeping Ranking ---------------- */
-
-function RankingView({ complaints, agencies }: any) {
-  const rows = (agencies || []).map((a: any) => {
-    const mine = complaints.filter((c: any) => c.agency_id === a.id || (c.agency_name || '') === a.name)
-    const closed = mine.filter(isDone).length
-    return {
-      id: a.id, name: a.name,
-      assigned: mine.length, closed,
-      rate: mine.length ? Math.round((closed / mine.length) * 100) : 0,
-    }
-  }).sort((x: any, y: any) => y.closed - x.closed || y.rate - x.rate)
-
-  return (
-    <>
-      <Text style={styles.sectionTitle}>Agency Ranking</Text>
-      <Text style={styles.itemSub}>Ranked by complaints closed, then resolution rate.</Text>
-      {rows.map((r: any, i: number) => (
-        <Card key={r.id} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.sm }}>
-          <View style={[styles.rankBadge, i === 0 && { backgroundColor: colors.warning }]}>
-            <Text style={styles.rankText}>{i + 1}</Text>
-          </View>
-          <View style={{ flex: 1, marginLeft: spacing.md }}>
-            <Text style={styles.itemTitle}>{r.name}</Text>
-            <Text style={styles.itemSub}>{r.assigned} assigned • {r.closed} closed • {r.rate}% resolved</Text>
-          </View>
-          <Text style={[styles.itemTitle, { color: i === 0 ? colors.warning : colors.primary }]}>{r.closed}</Text>
-        </Card>
-      ))}
-      {!rows.length && <EmptyState icon="trophy-outline" title="No agencies" />}
     </>
   )
 }
@@ -757,6 +733,4 @@ const styles = StyleSheet.create({
   editLink: { fontSize: 11.5, fontWeight: '700', color: colors.primaryDark },
   avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 16, fontWeight: '800', color: colors.primaryDark },
-  rankBadge: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  rankText: { color: '#fff', fontWeight: '800', fontSize: 14 },
 })

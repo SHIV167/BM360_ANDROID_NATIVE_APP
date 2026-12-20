@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { View, Text, ScrollView, TouchableOpacity, TextInput, RefreshControl, StyleSheet, Image } from 'react-native'
 import { DashboardShell } from '../components/DashboardShell'
-import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, Toast } from '../components/ui'
+import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal } from '../components/ui'
 import { ModernLoader } from '../components/ModernLoader'
 import { api, photoUrl } from '../lib/api'
 import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
 import { Ionicons } from '@expo/vector-icons'
+import { showToast as showAppToast } from '../lib/toastConfig'
 
 type Tab = 'overview' | 'officials' | 'complaints' | 'notifications'
 const TABS = [
@@ -26,14 +27,15 @@ export default function ItpoDashboard() {
   const [complaints, setComplaints] = useState<any[]>([])
   const [zones, setZones] = useState<any[]>([])
   const [notifications, setNotifications] = useState<any[]>([])
-  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null)
   const [detail, setDetail] = useState<any>(null)
   const [offDetail, setOffDetail] = useState<any>(null)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
   const [offSearch, setOffSearch] = useState('')
 
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => setToast({ msg, type })
+  const showToast = (msg: string, type: 'success' | 'error' | 'info' | 'validation' = 'success') => {
+    showAppToast(msg, type)
+  }
 
   const handleTabChange = (newTab: string) => {
     if (newTab === tab) return
@@ -98,7 +100,6 @@ export default function ItpoDashboard() {
       tabs={TABS} activeTab={tab} onTabChange={handleTabChange}
       loading={tabLoading}
     >
-      {toast && <Toast message={toast.msg} type={toast.type} onHide={() => setToast(null)} />}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: 30 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load() }} tintColor={colors.primary} />}>
 

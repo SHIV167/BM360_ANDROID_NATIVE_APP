@@ -131,17 +131,6 @@ export function AppModal({ visible, onClose, children, title }: { visible: boole
   )
 }
 
-export function Toast({ message, type = 'success', onHide }: { message: string; type?: 'success' | 'error' | 'info'; onHide: () => void }) {
-  React.useEffect(() => { const t = setTimeout(onHide, 2800); return () => clearTimeout(t) }, [onHide])
-  const bg = type === 'error' ? colors.danger : type === 'info' ? colors.info : colors.success
-  return (
-    <View style={[styles.toast, { backgroundColor: bg }]}>
-      <Ionicons name={type === 'error' ? 'alert-circle' : 'checkmark-circle'} size={16} color="#fff" />
-      <Text style={styles.toastText}>{message}</Text>
-    </View>
-  )
-}
-
 export function PhotoGallery({ photos, photoUrl }: { photos: string[]; photoUrl: (f: string) => string | null }) {
   if (!photos?.length) return null
   return (
@@ -180,7 +169,5 @@ const styles = StyleSheet.create({
   modalCard: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '92%', padding: spacing.lg },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
   modalTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
-  toast: { position: 'absolute', bottom: 90, left: 24, right: 24, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, zIndex: 999 },
-  toastText: { color: '#fff', fontSize: 13, fontWeight: '600', flex: 1 },
   photo: { width: 90, height: 90, borderRadius: 10, marginRight: spacing.sm, backgroundColor: colors.border },
 })

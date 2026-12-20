@@ -4,7 +4,7 @@ import {
   StyleSheet, Image, Alert,
 } from 'react-native'
 import { DashboardShell } from '../components/DashboardShell'
-import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, Toast, PhotoGallery } from '../components/ui'
+import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, PhotoGallery } from '../components/ui'
 import { ModernLoader } from '../components/ModernLoader'
 import { api, photoUrl, uriToDataUrl } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
@@ -13,6 +13,7 @@ import { useAuth } from '../lib/auth'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import AdminMore from './AdminMore'
+import { showToast as showAppToast } from '../lib/toastConfig'
 
 type Tab = 'overview' | 'complaints' | 'directory' | 'zones' | 'alerts' | 'more'
 const TABS = [
@@ -39,7 +40,6 @@ export default function AdminDashboard() {
   const [zones, setZones] = useState<any[]>([])
   const [notifications, setNotifications] = useState<any[]>([])
   const [activity, setActivity] = useState<any[]>([])
-  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null)
   const [detail, setDetail] = useState<any>(null)
   const [showComplaintForm, setShowComplaintForm] = useState(false)
   const [search, setSearch] = useState('')
@@ -51,7 +51,9 @@ export default function AdminDashboard() {
   const [zoneForm, setZoneForm] = useState<any>(null)
   const [staffForm, setStaffForm] = useState<any>(null)
 
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => setToast({ msg, type })
+  const showToast = (msg: string, type: 'success' | 'error' | 'info' | 'validation' = 'success') => {
+    showAppToast(msg, type)
+  }
 
   const handleTabChange = (newTab: string) => {
     if (newTab === tab) return
@@ -254,7 +256,6 @@ export default function AdminDashboard() {
       tabs={TABS} activeTab={tab} onTabChange={handleTabChange}
       loading={tabLoading}
     >
-      {toast && <Toast message={toast.msg} type={toast.type} onHide={() => setToast(null)} />}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: 30 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load() }} tintColor={colors.primary} />}>
 
