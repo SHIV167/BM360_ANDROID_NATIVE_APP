@@ -20,10 +20,12 @@ export function ProfileScreen({ me, session, myZones, onLogout }: ProfileScreenP
   const [showImagePicker, setShowImagePicker] = useState(false)
   const [uploading, setUploading] = useState(false)
 
-  // Load saved profile image
+  const imageKey = `bm360_profile_image_${session?.uid || session?.staffId || 'user'}`
+
+  // Load saved profile image for this user
   React.useEffect(() => {
-    AsyncStorage.getItem('bm360_profile_image').then(setProfileImage)
-  }, [])
+    AsyncStorage.getItem(imageKey).then(setProfileImage)
+  }, [imageKey])
 
   const pickImage = async (source: 'camera' | 'gallery') => {
     setShowImagePicker(false)
@@ -55,7 +57,7 @@ export function ProfileScreen({ me, session, myZones, onLogout }: ProfileScreenP
 
       if (!result.canceled && result.assets?.[0]) {
         setProfileImage(result.assets[0].uri)
-        await AsyncStorage.setItem('bm360_profile_image', result.assets[0].uri)
+        await AsyncStorage.setItem(imageKey, result.assets[0].uri)
       }
     } catch {
       Alert.alert('Error', 'Failed to pick image')
@@ -75,7 +77,7 @@ export function ProfileScreen({ me, session, myZones, onLogout }: ProfileScreenP
           style: 'destructive',
           onPress: async () => {
             setProfileImage(null)
-            await AsyncStorage.removeItem('bm360_profile_image')
+            await AsyncStorage.removeItem(imageKey)
           },
         },
       ]
@@ -129,8 +131,8 @@ export function ProfileScreen({ me, session, myZones, onLogout }: ProfileScreenP
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Personal & Account Info</Text>
         <View style={styles.divider} />
-        <DetailRow label="Login ID" value={session?.uid || 'sup_shivkumarj_136'} />
-        <DetailRow label="Mobile Number" value={session?.phone || '9871785859'} />
+        <DetailRow label="Login ID" value={session?.uid || me?.username || '—'} />
+        <DetailRow label="Mobile Number" value={session?.phone || me?.phone || '—'} />
         <DetailRow label="Tenant Name" value="Bharat Mandapam 360 Operations" />
         <DetailRow label="Timezone" value="Asia/Kolkata" />
       </View>

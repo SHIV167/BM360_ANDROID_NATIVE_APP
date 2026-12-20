@@ -10,8 +10,6 @@ import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, PhotoGaller
 import { QRScanner } from '../components/QRScanner'
 import { ModernLoader } from '../components/ModernLoader'
 import ZoneSelectModal from '../components/ZoneSelectModal'
-import { ErrorAlertModal } from '../components/ErrorAlertModal'
-import { ComplaintRegistrationModal } from '../components/ComplaintRegistrationModal'
 import { ProfileScreen } from '../components/ProfileScreen'
 import { api, photoUrl, uriToDataUrl } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
@@ -59,8 +57,7 @@ export default function AgencyDashboard() {
   const [currentZone, setCurrentZone] = useState('')
   const [dateFilter, setDateFilter] = useState('Last 7 Days')
   const [zoneModalOpen, setZoneModalOpen] = useState(false)
-  const [showErrorAlert, setShowErrorAlert] = useState(false)
-  const [showNewComplaintModal, setShowNewComplaintModal] = useState(false)
+  const [showQuickAttendance, setShowQuickAttendance] = useState(false)
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' | 'validation' = 'success') => {
     showAppToast(msg, type)
@@ -229,8 +226,8 @@ export default function AgencyDashboard() {
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md }}>
               <Text style={styles.sectionTitle}>Complaint Overview</Text>
               <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                <Button title="+ New Complaint" icon="add" onPress={() => setShowNewComplaintModal(true)} style={{ height: 36 }} />
-                <Button title="Test Error" icon="alert" variant="danger" onPress={() => setShowErrorAlert(true)} style={{ height: 36 }} />
+                <Button title="Mark Attendance" icon="calendar" variant="outline" onPress={() => setShowQuickAttendance(true)} style={{ height: 36 }} />
+                <Button title="+ New Complaint" icon="add" onPress={() => setShowForm(true)} style={{ height: 36 }} />
               </View>
             </View>
 
@@ -348,37 +345,17 @@ export default function AgencyDashboard() {
         }}
       />
 
-      {/* Error Alert Modal */}
-      <ErrorAlertModal
-        visible={showErrorAlert}
-        onClose={() => setShowErrorAlert(false)}
-        title="Login Error"
-        message="Ambiguous login. Use the account login name."
-      />
-
-      {/* New Complaint Registration Modal */}
-      <ComplaintRegistrationModal
-        visible={showNewComplaintModal}
-        onClose={() => setShowNewComplaintModal(false)}
-        onSubmit={async (data) => {
-          try {
-            await api.post('/api/complaints', {
-              title: data.instructions?.slice(0, 100) || 'Operational Complaint',
-              description: data.instructions,
-              zone: data.zone,
-              sub_area: data.subArea,
-              service: data.service,
-              priority: data.priority === 'P1' ? 'CRITICAL' : 'HIGH',
-              photos: data.image ? [data.image] : [],
-            })
-            showToast('Complaint registered successfully')
-            load()
-          } catch (e: any) {
-            showToast(e.message || 'Failed to register complaint', 'error')
-          }
-        }}
-        zones={zones}
-      />
+      {/* Quick Mark Attendance modal */}
+      <AppModal visible={showQuickAttendance} onClose={() => setShowQuickAttendance(false)} title="Mark Attendance">
+        <QuickAttendanceModalContent
+          me={me}
+          complaint={{ zone: currentZone }}
+          session={session}
+          showToast={showToast}
+          onClose={() => setShowQuickAttendance(false)}
+          onDone={() => { setShowQuickAttendance(false); showToast('Attendance marked'); load() }}
+        />
+      </AppModal>
     </DashboardShell>
   )
 }
@@ -466,7 +443,6 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
   const [completing, setCompleting] = useState(false)
   const [assigning, setAssigning] = useState(false)
   const [tab, setTab] = useState<'details' | 'photos' | 'actions'>('details')
-  const [showAttendanceModal, setShowAttendanceModal] = useState(false)
 
   useEffect(() => {
     setPhotos([])
@@ -731,10 +707,6 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
             </View>
           )}
 
-          <Text style={[styles.sectionTitle, { marginTop: spacing.lg }]}>Attendance</Text>
-          <Text style={styles.itemSub}>Mark your attendance for this complaint work</Text>
-          <Button title="Mark Attendance" icon="calendar" variant="outline" onPress={() => setShowAttendanceModal(true)} style={{ marginBottom: spacing.sm }} />
-
           {canDelete && (
             <>
               <Text style={[styles.sectionTitle, { marginTop: spacing.lg }]}>Danger Zone</Text>
@@ -744,17 +716,6 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
         </ScrollView>
       )}
 
-      {/* Quick Attendance Modal */}
-      <AppModal visible={showAttendanceModal} onClose={() => setShowAttendanceModal(false)} title="Mark Attendance">
-        <QuickAttendanceModalContent
-          me={me}
-          complaint={complaint}
-          session={session}
-          showToast={showToast}
-          onClose={() => setShowAttendanceModal(false)}
-          onDone={() => { setShowAttendanceModal(false); onChanged?.() }}
-        />
-      </AppModal>
     </AppModal>
   )
 }
@@ -837,7 +798,7 @@ function QuickAttendanceModalContent({ me, complaint, session, showToast, onClos
         photo: photoBase64 || undefined,
         mobile: session?.uid || '',
         agency: me.agency || '',
-        remarks: remarks || `Complaint work: ${complaint.public_id || '#' + complaint.id}`,
+        remarks: remarks || (complaint.id ? `Complaint work: ${complaint.public_id || '#' + complaint.id}` : 'Daily attendance check-in'),
       })
 
       showToast('Attendance marked successfully')
@@ -871,8 +832,8 @@ function QuickAttendanceModalContent({ me, complaint, session, showToast, onClos
       {/* Complaint Reference */}
       <Card style={{ marginBottom: spacing.md, padding: spacing.md, backgroundColor: colors.infoBg, borderColor: colors.info, borderWidth: 1 }}>
         <Text style={{ fontSize: 12, fontWeight: '700', color: colors.info, textTransform: 'uppercase', marginBottom: 4 }}>Complaint Reference</Text>
-        <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text }}>{complaint.public_id || `#${complaint.id}`}</Text>
-        <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }} numberOfLines={1}>{complaint.title || complaint.description?.slice(0, 50)}</Text>
+        <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text }}>{complaint.public_id || (complaint.id ? `#${complaint.id}` : 'Daily Attendance')}</Text>
+        <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }} numberOfLines={1}>{complaint.title || complaint.description?.slice(0, 50) || 'General attendance check-in'}</Text>
       </Card>
 
       {/* Remarks */}

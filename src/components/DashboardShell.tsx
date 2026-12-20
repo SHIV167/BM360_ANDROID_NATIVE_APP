@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import { View, Text, TouchableOpacity, Image, StyleSheet, Modal, ScrollView, Animated, Easing, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useAuth } from '../lib/auth'
 import { colors } from '../lib/theme'
 import { Ionicons } from '@expo/vector-icons'
@@ -27,6 +28,12 @@ export function DashboardShell({
     .join('')
     .slice(0, 2)
     .toUpperCase()
+
+  const [profileImage, setProfileImage] = useState<string | null>(null)
+  const imageKey = `bm360_profile_image_${session?.uid || session?.staffId || 'user'}`
+  useEffect(() => {
+    AsyncStorage.getItem(imageKey).then(setProfileImage)
+  }, [imageKey])
 
   const openMenu = () => {
     menuAnim.setValue(-screenWidth)
@@ -122,7 +129,11 @@ export function DashboardShell({
             </ScrollView>
 
             <View style={styles.drawerFooter}>
-              <View style={styles.avatar}><Text style={styles.avatarText}>{initials}</Text></View>
+              {profileImage ? (
+                <Image source={{ uri: profileImage }} style={styles.avatar} resizeMode="cover" />
+              ) : (
+                <View style={styles.avatar}><Text style={styles.avatarText}>{initials}</Text></View>
+              )}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.profileName} numberOfLines={1}>{session?.name || 'User'}</Text>
                 <Text style={styles.profileRole} numberOfLines={1}>{role}</Text>
