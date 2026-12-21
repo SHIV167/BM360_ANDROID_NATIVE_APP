@@ -29,21 +29,26 @@ export default function ZoneSelectModal({ visible, onClose, currentZone, onConfi
     }).catch(() => {})
   }, [visible])
 
+  const normZone = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const allAccess = allowedZones?.some((a) => /all\s*(zone|campus|complex|area)/i.test(a))
+  const scopedZones = allowedZones?.length && !allAccess
+    ? zones.filter((z) => {
+        const nz = normZone(z)
+        return allowedZones.some((a) => {
+          const na = normZone(a)
+          if (!na || /all\s*(zone|campus|complex|area)/i.test(a)) return false
+          return na === nz || na.includes(nz) || nz.includes(na)
+        })
+      })
+    : zones
+  // Never dead-end: if scoped matching yields nothing (stale zone names),
+  // fall back to the full active zone list.
+  const zonePool = scopedZones.length ? scopedZones : zones
+  const showCampusOption = !allowedZones?.length || !!allAccess || !scopedZones.length
   const filtered = (() => {
     const q = search.trim().toLowerCase()
-    const allAccess = allowedZones?.some((a) => /all\s*(zone|campus|complex|area)/i.test(a))
-    const scoped = allowedZones?.length && !allAccess
-      ? zones.filter((z) => {
-          const nz = z.trim().toLowerCase()
-          return allowedZones.some((a) => {
-            const na = a.trim().toLowerCase()
-            if (!na || /all\s*(zone|campus|complex|area)/i.test(a)) return false
-            return na === nz || na.includes(nz) || nz.includes(na)
-          })
-        })
-      : zones
-    if (!q) return scoped
-    return scoped.filter((z) => z.toLowerCase().includes(q))
+    if (!q) return zonePool
+    return zonePool.filter((z) => z.toLowerCase().includes(q))
   })()
 
   const handleConfirm = () => {
@@ -101,12 +106,12 @@ export default function ZoneSelectModal({ visible, onClose, currentZone, onConfi
               style={styles.searchInput}
             />
           </View>
-          <Text style={styles.zoneCount}>{filtered.length + 1} of {zones.length + 1} zones</Text>
+          <Text style={styles.zoneCount}>{filtered.length + (showCampusOption ? 1 : 0)} of {zonePool.length + (showCampusOption ? 1 : 0)} zones</Text>
 
           {/* Zone list */}
           <ScrollView style={styles.zoneList} showsVerticalScrollIndicator={false}>
             {/* Campus-wide option */}
-            {(!allowedZones?.length || allowedZones.some((z) => /all\s*(zone|campus|complex|area)/i.test(z))) && (
+            {showCampusOption && (
               <TouchableOpacity
                 onPress={() => setSelected(ALL_ZONES_LABEL)}
                 style={[styles.zoneItem, selected === ALL_ZONES_LABEL && styles.zoneItemSelected]}

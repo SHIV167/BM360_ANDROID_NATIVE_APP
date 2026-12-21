@@ -227,12 +227,12 @@ export default function AgencyDashboard() {
             </View>
 
             {/* Complaint Overview */}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm }}>
               <Text style={styles.sectionTitle}>Complaint Overview</Text>
-              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                <Button title="Mark Attendance" icon="calendar" variant="outline" onPress={() => setShowQuickAttendance(true)} style={{ height: 36 }} />
-                <Button title="+ New Complaint" icon="add" onPress={() => setShowForm(true)} style={{ height: 36 }} />
-              </View>
+            </View>
+            <View style={{ flexDirection: 'column', gap: spacing.sm, marginBottom: spacing.md }}>
+              <Button title="Mark Attendance" icon="calendar" variant="outline" onPress={() => setShowQuickAttendance(true)} style={{ height: 40, width: '100%' }} />
+              <Button title="+ New Complaint" icon="add" onPress={() => setShowForm(true)} style={{ height: 40, width: '100%' }} />
             </View>
 
             {/* Date filters */}
@@ -810,7 +810,7 @@ function QuickAttendanceModalContent({ me, complaint, session, showToast, onClos
       const gpsString = loc ? `${loc.lat},${loc.lng}` : ''
       const accuracy = loc ? `${Math.round(loc.accuracy)}m` : ''
 
-      await api.post('/api/attendance', {
+      const attRes = await api.post('/api/attendance', {
         staffId: me.staffId,
         staffName: me.name,
         zone: complaint.zone || '',
@@ -822,6 +822,9 @@ function QuickAttendanceModalContent({ me, complaint, session, showToast, onClos
         agency: me.agency || '',
         remarks: remarks || (complaint.id ? `Complaint work: ${complaint.public_id || '#' + complaint.id}` : 'Daily attendance check-in'),
       })
+      if (attRes && attRes.photoFile === '') {
+        showToast('Attendance saved, but the photo could not be uploaded', 'info')
+      }
 
       showToast('Attendance marked successfully')
       setPhoto(null)
@@ -986,11 +989,14 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
   const userHasAllZones = me.zones.length === 0 || me.zones.some((z: string) => /all\s*(zone|campus|complex|area)/i.test(z))
   const activeZones = (zones || []).filter((z: any) => z.status !== 'Inactive')
   const zoneNameMatch = (a: string, b: string) => {
-    const x = String(a || '').trim().toLowerCase()
-    const y = String(b || '').trim().toLowerCase()
+    const norm = (s: string) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+    const x = norm(a), y = norm(b)
     return !!x && !!y && (x === y || x.includes(y) || y.includes(x))
   }
-  const allowedZones = userHasAllZones ? activeZones : activeZones.filter((z: any) => (me.zones || []).some((mz: string) => zoneNameMatch(mz, z.name)))
+  const matchedZones = userHasAllZones ? activeZones : activeZones.filter((z: any) => (me.zones || []).some((mz: string) => zoneNameMatch(mz, z.name)))
+  // Never dead-end: if scoped matching yields nothing (stale zone names),
+  // fall back to the full active zone list.
+  const allowedZones = matchedZones.length ? matchedZones : activeZones
 
   // Master-data areas for the selected zone power the sub-area picker;
   // free text remains as fallback when a zone has no areas defined.
@@ -1421,7 +1427,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
       const gpsString = loc ? `${loc.lat},${loc.lng}` : ''
       const accuracy = loc ? `${Math.round(loc.accuracy)}m` : ''
 
-      await api.post('/api/attendance', {
+      const attRes = await api.post('/api/attendance', {
         staffId: detectedStaff.id,
         staffName: detectedStaff.name,
         zone: detectedStaff.zone || '',
@@ -1433,6 +1439,9 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
         agency: detectedStaff.agency || me?.agency || '',
         remarks: remarks || 'Daily attendance check-in',
       })
+      if (attRes && attRes.photoFile === '') {
+        showToast('Attendance saved, but the photo could not be uploaded', 'info')
+      }
 
       showToast(`Attendance marked for ${detectedStaff.name}`)
       setSelStaffId(null)
@@ -1476,7 +1485,9 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
     }
     return r.dateTime || ''
   }
-  const photoFileName = (r: any) => String(r.photoFile || r.photo_url || '').split('/').filter(Boolean).pop() || ''
+  // photoFile may be a full URL (Cloudinary), an /api/photo path, or a bare
+  // filename — photoUrl() resolves all three correctly.
+  const attendancePhotoRef = (r: any) => String(r.photoFile || r.photo_url || '')
 
   const exportAttendance = async (kind: 'pdf' | 'csv') => {
     const rows = [...scopedRecords].sort((a: any, b: any) => {
@@ -1698,7 +1709,7 @@ function AttendanceTab({ staff, me, zones, onDone, showToast, canManage, canExpo
           </View>
         </View>
         {filteredTodayRecords.map((r: any, i: number) => {
-          const pf = photoFileName(r)
+          const pf = attendancePhotoRef(r)
           return (
             <View key={r.id || i} style={[styles.modernAttendanceRecord, i < filteredTodayRecords.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
