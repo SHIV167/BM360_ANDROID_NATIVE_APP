@@ -229,6 +229,7 @@ function ComplaintDetailModal({ complaint, visible, onClose, showToast, onStatus
       <DetailRow label="Zone" value={complaint.zone} />
       <DetailRow label="Sub-area" value={complaint.sub_area} />
       <DetailRow label="Agency" value={complaint.agency_name} />
+      <DetailRow label="Assigned Official" value={complaint.official_name} />
       <DetailRow label="Reported By" value={complaint.reporter_name || complaint.reported_by} />
       <DetailRow label="Due Date" value={complaint.dueDate} />
       {photos.length > 0 && (

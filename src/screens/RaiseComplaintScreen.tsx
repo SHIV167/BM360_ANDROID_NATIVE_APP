@@ -30,11 +30,13 @@ export default function RaiseComplaintScreen() {
   const [photos, setPhotos] = useState<{ uri: string; name: string; type: string }[]>([])
 
   const [zones, setZones] = useState<any[]>([])
+  const [areaRecords, setAreaRecords] = useState<{ name: string; zone: string }[]>([])
   const [types, setTypes] = useState<string[]>(FALLBACK_TYPES)
   const [agencyId, setAgencyId] = useState<number | null>(null)
   const [agencyName, setAgencyName] = useState('')
   const [scannerOpen, setScannerOpen] = useState(false)
   const [zonePicker, setZonePicker] = useState(false)
+  const [subAreaPicker, setSubAreaPicker] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -45,6 +47,10 @@ export default function RaiseComplaintScreen() {
     api.get('/api/categories').then((d) => {
       const names = (d.categories || []).map((c: any) => c.name).filter(Boolean)
       if (names.length) setTypes(names)
+    }).catch(() => {})
+    api.get('/api/areas').then((d) => {
+      const list = (d.areas || []).filter((a: any) => a.status !== 'Inactive' && a.name)
+      setAreaRecords(list.map((a: any) => ({ name: a.name, zone: a.zone || '' })))
     }).catch(() => {})
   }, [])
 
@@ -68,6 +74,19 @@ export default function RaiseComplaintScreen() {
     }
     return true
   }
+
+  // Master-data areas for the selected zone power the sub-area picker;
+  // free text remains as fallback when a zone has no areas defined.
+  const subAreaOptions = (() => {
+    if (!zone || zone === 'All Zones') return [] as string[]
+    const sz = String(zone).trim().toLowerCase()
+    return areaRecords
+      .filter((a) => {
+        const az = (a.zone || '').trim().toLowerCase()
+        return !!az && (az === sz || az.includes(sz) || sz.includes(az))
+      })
+      .map((a) => a.name)
+  })()
 
   const handleScan = (data: string) => {
     const parsed = parseQrPayload(data)
@@ -219,7 +238,14 @@ export default function RaiseComplaintScreen() {
               {zone && zone !== 'All Zones' && (
                 <>
                   <Text style={styles.label}>Sub-Area / Specific Location</Text>
-                  <TextInput value={subArea} onChangeText={setSubArea} placeholder="e.g. Near Gate 4, Basement 1" placeholderTextColor={colors.textMuted} style={styles.input} />
+                  {subAreaOptions.length > 0 ? (
+                    <TouchableOpacity onPress={() => setSubAreaPicker(true)} style={styles.selectBox}>
+                      <Text style={{ color: subArea ? colors.text : colors.textMuted, fontSize: 14 }}>{subArea || 'Choose sub-area...'}</Text>
+                      <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  ) : (
+                    <TextInput value={subArea} onChangeText={setSubArea} placeholder="e.g. Near Gate 4, Basement 1" placeholderTextColor={colors.textMuted} style={styles.input} />
+                  )}
                 </>
               )}
 
@@ -282,6 +308,18 @@ export default function RaiseComplaintScreen() {
             </TouchableOpacity>
           ))}
           {!zones.length && <Text style={{ color: colors.textMuted, textAlign: 'center', paddingVertical: spacing.lg }}>No zones available</Text>}
+        </ScrollView>
+      </AppModal>
+
+      {/* Sub-Area picker */}
+      <AppModal visible={subAreaPicker} onClose={() => setSubAreaPicker(false)} title="Select Sub-Area">
+        <ScrollView style={{ maxHeight: 300 }}>
+          {subAreaOptions.map((sa, i) => (
+            <TouchableOpacity key={i} onPress={() => { setSubArea(sa); setSubAreaPicker(false) }} style={styles.zoneRow}>
+              <Text style={styles.itemText}>{sa}</Text>
+              {subArea === sa && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+          ))}
         </ScrollView>
       </AppModal>
 

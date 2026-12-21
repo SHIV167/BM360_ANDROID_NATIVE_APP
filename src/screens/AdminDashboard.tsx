@@ -586,6 +586,7 @@ function AdminComplaintModal({ complaint, visible, onClose, agencies, officials,
           <DetailRow label="Zone" value={complaint.zone} />
           <DetailRow label="Sub-area" value={complaint.sub_area} />
           <DetailRow label="Agency" value={complaint.agency_name} />
+          <DetailRow label="Assigned Official" value={complaint.official_name} />
           <DetailRow label="Reported By" value={complaint.reporter_name || complaint.reported_by} />
           <DetailRow label="Due Date" value={complaint.dueDate} />
           <Button title="Edit Details" icon="create-outline" variant="outline" onPress={() => setEditMode(true)} style={{ marginBottom: spacing.md }} />
@@ -654,10 +655,18 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
   const [zone, setZone] = useState(''); const [service, setService] = useState('Housekeeping')
   const [priority, setPriority] = useState('MEDIUM'); const [agencyId, setAgencyId] = useState<number | null>(null)
   const [officialId, setOfficialId] = useState<number | null>(null)
+  const [subArea, setSubArea] = useState(''); const [areaRecords, setAreaRecords] = useState<{ name: string; zone: string }[]>([])
   const [photos, setPhotos] = useState<any[]>([])
   const [saving, setSaving] = useState(false)
-  const [picker, setPicker] = useState<'zone' | 'agency' | 'official' | null>(null)
-  useEffect(() => { if (visible) { setTitle(''); setDesc(''); setZone(''); setService('Housekeeping'); setPriority('MEDIUM'); setAgencyId(null); setOfficialId(null); setPhotos([]) } }, [visible])
+  const [picker, setPicker] = useState<'zone' | 'agency' | 'official' | 'subarea' | null>(null)
+  useEffect(() => { if (visible) { setTitle(''); setDesc(''); setZone(''); setService('Housekeeping'); setPriority('MEDIUM'); setAgencyId(null); setOfficialId(null); setSubArea(''); setPhotos([]) } }, [visible])
+  useEffect(() => { api.get('/api/areas').then((d) => { const list = (d.areas || []).filter((a: any) => a.status !== 'Inactive' && a.name); setAreaRecords(list.map((a: any) => ({ name: a.name, zone: a.zone || '' }))) }).catch(() => {}) }, [])
+
+  const subAreaOptions = (() => {
+    if (!zone || zone === 'All Zones') return [] as string[]
+    const sz = String(zone).trim().toLowerCase()
+    return areaRecords.filter((a) => { const az = (a.zone || '').trim().toLowerCase(); return !!az && (az === sz || az.includes(sz) || sz.includes(az)) }).map((a) => a.name)
+  })()
 
   const pickPhotos = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
@@ -678,7 +687,7 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
       await api.post('/api/complaints', {
         title: title.trim() || desc.trim().slice(0, 60),
         description: desc.trim(),
-        zone, service, priority,
+        zone, subArea: subArea || undefined, service, priority,
         source: 'admin', reportedBy: 'Admin', name: 'System Admin',
         agencyId, agencyName: ag?.name || '',
         assignedOfficialId: officialId || undefined,
@@ -696,6 +705,11 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
       <Input label="Title (optional)" value={title} onChangeText={setTitle} placeholder="Short summary" />
       <Input label="Complaint Details *" value={desc} onChangeText={setDesc} placeholder="Describe the issue..." multiline />
       <PickerField label="Zone *" value={zone || 'Select zone'} onPress={() => setPicker('zone')} />
+      {zone && zone !== 'All Zones' && (
+        subAreaOptions.length > 0
+          ? <PickerField label="Sub-Area" value={subArea || 'Select sub-area'} onPress={() => setPicker('subarea')} />
+          : <Input label="Sub-Area (optional)" value={subArea} onChangeText={setSubArea} placeholder="Specific location" />
+      )}
       <PickerField label="Agency *" value={agencies.find((a: any) => a.id === agencyId)?.name || 'Select agency'} onPress={() => setPicker('agency')} />
       <PickerField label="Assigned Official (optional)" value={officials.find((o: any) => o.id === officialId)?.name || 'None'} onPress={() => setPicker('official')} />
       <Text style={styles.label}>Service</Text>
@@ -710,7 +724,7 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
       {photos.map((p, i) => <Image key={i} source={{ uri: p.uri }} style={styles.photo} resizeMode="cover" />)}
       <Button title="Submit Complaint" icon="send" loading={saving} onPress={submit} />
 
-      <AppModal visible={!!picker} onClose={() => setPicker(null)} title={picker === 'zone' ? 'Select Zone' : picker === 'agency' ? 'Select Agency' : 'Select Official'}>
+      <AppModal visible={!!picker} onClose={() => setPicker(null)} title={picker === 'zone' ? 'Select Zone' : picker === 'agency' ? 'Select Agency' : picker === 'subarea' ? 'Select Sub-Area' : 'Select Official'}>
         <ScrollView style={{ maxHeight: 400 }}>
           {picker === 'zone' && (
             <TouchableOpacity onPress={() => { setZone('All Zones'); setPicker(null) }} style={styles.zoneRow}>
@@ -718,7 +732,13 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
               {zone === 'All Zones' && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
             </TouchableOpacity>
           )}
-          {(picker === 'zone' ? zones.filter((z: any) => z.status !== 'Inactive') : picker === 'agency' ? agencies : officials).map((x: any) => (
+          {picker === 'subarea' && subAreaOptions.map((sa) => (
+            <TouchableOpacity key={sa} onPress={() => { setSubArea(sa); setPicker(null) }} style={styles.zoneRow}>
+              <Text style={styles.itemTitle}>{sa}</Text>
+              {subArea === sa && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+          ))}
+          {picker !== 'subarea' && (picker === 'zone' ? zones.filter((z: any) => z.status !== 'Inactive') : picker === 'agency' ? agencies : officials).map((x: any) => (
             <TouchableOpacity key={x.id || x.name} onPress={() => {
               if (picker === 'zone') setZone(x.name); else if (picker === 'agency') setAgencyId(x.id); else setOfficialId(x.id)
               setPicker(null)

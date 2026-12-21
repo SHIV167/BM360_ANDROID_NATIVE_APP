@@ -632,6 +632,15 @@ function ComplaintDetailModal({ complaint, visible, onClose, onComplete, showToa
             </View>
           </View>
 
+          {/* Official Section */}
+          <View style={styles.detailSection}>
+            <Text style={styles.detailSectionLabel}>Assigned Official</Text>
+            <View style={styles.detailRow}>
+              <Ionicons name="id-card" size={16} color={colors.textMuted} />
+              <Text style={styles.detailSectionValue}>{complaint.official_name || '—'}</Text>
+            </View>
+          </View>
+
           {/* Reporter Section */}
           <View style={styles.detailSection}>
             <Text style={styles.detailSectionLabel}>Reported By</Text>
@@ -950,7 +959,9 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
   const [photos, setPhotos] = useState<any[]>([])
   const [saving, setSaving] = useState(false)
   const [zonePicker, setZonePicker] = useState(false)
+  const [subAreaPicker, setSubAreaPicker] = useState(false)
   const [showQRScanner, setShowQRScanner] = useState(false)
+  const [areaRecords, setAreaRecords] = useState<{ name: string; zone: string }[]>([])
 
   useEffect(() => {
     if (visible) {
@@ -964,6 +975,13 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
     }
   }, [visible])
 
+  useEffect(() => {
+    api.get('/api/areas').then((d) => {
+      const list = (d.areas || []).filter((a: any) => a.status !== 'Inactive' && a.name)
+      setAreaRecords(list.map((a: any) => ({ name: a.name, zone: a.zone || '' })))
+    }).catch(() => {})
+  }, [])
+
   // Only show zones the user is assigned to
   const userHasAllZones = me.zones.length === 0 || me.zones.some((z: string) => /all\s*(zone|campus|complex|area)/i.test(z))
   const activeZones = (zones || []).filter((z: any) => z.status !== 'Inactive')
@@ -973,6 +991,19 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
     return !!x && !!y && (x === y || x.includes(y) || y.includes(x))
   }
   const allowedZones = userHasAllZones ? activeZones : activeZones.filter((z: any) => (me.zones || []).some((mz: string) => zoneNameMatch(mz, z.name)))
+
+  // Master-data areas for the selected zone power the sub-area picker;
+  // free text remains as fallback when a zone has no areas defined.
+  const subAreaOptions = (() => {
+    if (!zone || zone === 'All Zones') return [] as string[]
+    const sz = String(zone).trim().toLowerCase()
+    return areaRecords
+      .filter((a) => {
+        const az = (a.zone || '').trim().toLowerCase()
+        return !!az && (az === sz || az.includes(sz) || sz.includes(az))
+      })
+      .map((a) => a.name)
+  })()
 
   const toggleService = (s: string) => {
     setSelectedServices(prev =>
@@ -1077,13 +1108,20 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
           {zone && zone !== 'All Zones' && (
             <View style={{ marginBottom: spacing.md }}>
               <Text style={styles.label}>Sub-Area / Specific Location</Text>
-              <TextInput
-                value={subArea}
-                onChangeText={setSubArea}
-                placeholder="Enter specific location (optional)"
-                placeholderTextColor={colors.textMuted}
-                style={styles.textInput}
-              />
+              {subAreaOptions.length > 0 ? (
+                <TouchableOpacity onPress={() => setSubAreaPicker(true)} style={styles.selectBox}>
+                  <Text style={{ color: subArea ? colors.text : colors.textMuted, fontSize: 14 }}>{subArea || 'Choose sub-area...'}</Text>
+                  <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+                </TouchableOpacity>
+              ) : (
+                <TextInput
+                  value={subArea}
+                  onChangeText={setSubArea}
+                  placeholder="Enter specific location (optional)"
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.textInput}
+                />
+              )}
             </View>
           )}
         </View>
@@ -1205,6 +1243,18 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
             </TouchableOpacity>
           ))}
           {!allowedZones.length && <Text style={styles.itemSub}>No zones available</Text>}
+        </ScrollView>
+      </AppModal>
+
+      {/* Sub-Area Picker Modal */}
+      <AppModal visible={subAreaPicker} onClose={() => setSubAreaPicker(false)} title="Select Sub-Area">
+        <ScrollView style={{ maxHeight: 300 }}>
+          {subAreaOptions.map((sa, i) => (
+            <TouchableOpacity key={i} onPress={() => { setSubArea(sa); setSubAreaPicker(false) }} style={styles.zoneRow}>
+              <Text style={styles.itemTitle}>{sa}</Text>
+              {subArea === sa && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+          ))}
         </ScrollView>
       </AppModal>
 

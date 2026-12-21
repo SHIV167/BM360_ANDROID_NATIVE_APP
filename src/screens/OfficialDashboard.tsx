@@ -380,6 +380,7 @@ function ComplaintDetailModal({ complaint, visible, onClose, showToast, onStatus
               <DetailRow label="Zone" value={complaint.zone} />
               <DetailRow label="Sub-area" value={complaint.sub_area} />
               <DetailRow label="Agency" value={complaint.agency_name} />
+              <DetailRow label="Assigned Official" value={complaint.official_name} />
               <DetailRow label="Reported By" value={complaint.reporter_name || complaint.reported_by} />
               <DetailRow label="Due Date" value={complaint.dueDate} />
               <Button title="Edit Complaint" icon="create-outline" variant="outline" onPress={() => setEditMode(true)} style={{ marginTop: spacing.sm }} />
@@ -443,9 +444,17 @@ function NewComplaintModal({ visible, onClose, official, zones, zonesList, isAll
   const [zone, setZone] = useState(''); const [service, setService] = useState('Housekeeping')
   const [priority, setPriority] = useState('MEDIUM'); const [saving, setSaving] = useState(false)
   const [zonePicker, setZonePicker] = useState(false)
-  useEffect(() => { if (visible) { setTitle(''); setDesc(''); setZone(''); setService('Housekeeping'); setPriority('MEDIUM') } }, [visible])
+  const [subArea, setSubArea] = useState(''); const [subAreaPicker, setSubAreaPicker] = useState(false)
+  const [areaRecords, setAreaRecords] = useState<{ name: string; zone: string }[]>([])
+  useEffect(() => { if (visible) { setTitle(''); setDesc(''); setZone(''); setService('Housekeeping'); setPriority('MEDIUM'); setSubArea('') } }, [visible])
+  useEffect(() => { api.get('/api/areas').then((d) => { const list = (d.areas || []).filter((a: any) => a.status !== 'Inactive' && a.name); setAreaRecords(list.map((a: any) => ({ name: a.name, zone: a.zone || '' }))) }).catch(() => {}) }, [])
 
   const allowedZones = isAllZones ? zones : zones.filter((z: any) => zonesList.includes(z.name))
+  const subAreaOptions = (() => {
+    if (!zone || zone === 'All Zones') return [] as string[]
+    const sz = String(zone).trim().toLowerCase()
+    return areaRecords.filter((a) => { const az = (a.zone || '').trim().toLowerCase(); return !!az && (az === sz || az.includes(sz) || sz.includes(az)) }).map((a) => a.name)
+  })()
 
   const submit = async () => {
     if (!desc.trim()) { showToast('Complaint details are required', 'error'); return }
@@ -453,7 +462,7 @@ function NewComplaintModal({ visible, onClose, official, zones, zonesList, isAll
     setSaving(true)
     try {
       await api.post('/api/complaints', {
-        title: title.trim() || desc.trim().slice(0, 60), description: desc.trim(), zone,
+        title: title.trim() || desc.trim().slice(0, 60), description: desc.trim(), zone, subArea: subArea || undefined,
         service, priority, source: 'itpo', reportedBy: 'ITPO Official', name: official?.name || 'ITPO Official',
         assignedOfficialId: official?.id,
       })
@@ -474,6 +483,19 @@ function NewComplaintModal({ visible, onClose, official, zones, zonesList, isAll
           <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
         </TouchableOpacity>
       </View>
+      {zone && zone !== 'All Zones' && (
+        <View style={{ marginBottom: spacing.md }}>
+          <Text style={styles.label}>Sub-Area / Specific Location</Text>
+          {subAreaOptions.length > 0 ? (
+            <TouchableOpacity onPress={() => setSubAreaPicker(true)} style={styles.selectBox}>
+              <Text style={{ color: subArea ? colors.text : colors.textMuted, fontSize: 14 }}>{subArea || 'Choose sub-area...'}</Text>
+              <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+          ) : (
+            <Input value={subArea} onChangeText={setSubArea} placeholder="Enter specific location (optional)" />
+          )}
+        </View>
+      )}
       <Text style={styles.label}>Service</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: spacing.md }}>
         {serviceOptions.map((s) => <TouchableOpacity key={s} onPress={() => setService(s)} style={[styles.chip, service === s && styles.chipActive]}><Text style={[styles.chipText, service === s && { color: '#fff' }]}>{s}</Text></TouchableOpacity>)}
@@ -483,6 +505,16 @@ function NewComplaintModal({ visible, onClose, official, zones, zonesList, isAll
         {PRIORITIES.map((p) => <TouchableOpacity key={p} onPress={() => setPriority(p)} style={[styles.chip, priority === p && { backgroundColor: p === 'CRITICAL' || p === 'HIGH' ? colors.danger : p === 'MEDIUM' ? colors.warning : colors.info }]}><Text style={[styles.chipText, priority === p && { color: '#fff' }]}>{p}</Text></TouchableOpacity>)}
       </View>
       <Button title="Submit Complaint" icon="send" loading={saving} onPress={submit} />
+      <AppModal visible={subAreaPicker} onClose={() => setSubAreaPicker(false)} title="Select Sub-Area">
+        <ScrollView style={{ maxHeight: 300 }}>
+          {subAreaOptions.map((sa, i) => (
+            <TouchableOpacity key={i} onPress={() => { setSubArea(sa); setSubAreaPicker(false) }} style={styles.zoneRow}>
+              <Text style={styles.itemTitle}>{sa}</Text>
+              {subArea === sa && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </AppModal>
       <AppModal visible={zonePicker} onClose={() => setZonePicker(false)} title="Select Zone">
         <ScrollView style={{ maxHeight: 400 }}>
           {allowedZones.map((z: any) => (
