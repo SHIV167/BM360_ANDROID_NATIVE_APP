@@ -987,7 +987,8 @@ function NewComplaintModal({ visible, onClose, zones, agencyId, me, myZones, onC
 
   // Only show zones the user is assigned to
   const userHasAllZones = me.zones.length === 0 || me.zones.some((z: string) => /all\s*(zone|campus|complex|area)/i.test(z))
-  const activeZones = (zones || []).filter((z: any) => z.status !== 'Inactive')
+  // The campus-wide sentinel row is covered by the "All Area" picker option — exclude it here.
+  const activeZones = (zones || []).filter((z: any) => z.status !== 'Inactive' && !/all\s*(zone|campus|complex|area)/i.test(z.name))
   const zoneNameMatch = (a: string, b: string) => {
     const norm = (s: string) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
     const x = norm(a), y = norm(b)

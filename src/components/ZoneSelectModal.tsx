@@ -23,7 +23,8 @@ export default function ZoneSelectModal({ visible, onClose, currentZone, onConfi
     if (!visible) return
     api.get('/api/zones').then((d) => {
       if (d.ok && d.zones?.length) {
-        const names = d.zones.filter((z: any) => z.status !== 'Inactive').map((z: any) => z.name).filter(Boolean)
+        // The campus-wide sentinel row is rendered as its own option below — don't list it twice.
+        const names = d.zones.filter((z: any) => z.status !== 'Inactive' && !/all\s*(zone|campus|complex|area)/i.test(z.name)).map((z: any) => z.name).filter(Boolean)
         if (names.length) setZones(names)
       }
     }).catch(() => {})

@@ -738,7 +738,7 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
               {subArea === sa && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
             </TouchableOpacity>
           ))}
-          {picker !== 'subarea' && (picker === 'zone' ? zones.filter((z: any) => z.status !== 'Inactive') : picker === 'agency' ? agencies : officials).map((x: any) => (
+          {picker !== 'subarea' && (picker === 'zone' ? zones.filter((z: any) => z.status !== 'Inactive' && !/all\s*(zone|campus|complex|area)/i.test(z.name)) : picker === 'agency' ? agencies : officials).map((x: any) => (
             <TouchableOpacity key={x.id || x.name} onPress={() => {
               if (picker === 'zone') setZone(x.name); else if (picker === 'agency') setAgencyId(x.id); else setOfficialId(x.id)
               setPicker(null)
