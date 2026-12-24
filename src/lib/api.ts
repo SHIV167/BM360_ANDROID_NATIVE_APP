@@ -3,8 +3,9 @@ import * as SecureStore from 'expo-secure-store'
 import { getCachedData, setCachedData, isNetworkAvailable } from './cache'
 
 export const API_BASE: string =
+  process.env.EXPO_PUBLIC_API_BASE_URL ||
   (Constants.expoConfig?.extra?.apiBase as string) ||
-  'https://facility-management-housekeeping.onrender.com'
+  'https://facility-management-housekeeping-d404.onrender.com'
 
 const TOKEN_KEY = 'bm360_token'
 

@@ -137,7 +137,7 @@ The app uses the production API by default. For local development, you may need 
 
 ```json
 "extra": {
-  "apiBase": "https://facility-management-housekeeping.onrender.com"
+  "apiBase": "https://facility-management-housekeeping-d404.onrender.com"
 }
 ```
 
@@ -364,7 +364,7 @@ BM360_ANDROID_NATIVE_APP/
 The app connects to the production API:
 
 ```
-https://facility-management-housekeeping.onrender.com
+https://facility-management-housekeeping-d404.onrender.com
 ```
 
 ### API Client
@@ -374,7 +374,7 @@ The `src/lib/api.ts` file provides a configured HTTP client:
 ```typescript
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const apiBase = 'https://facility-management-housekeeping.onrender.com';
+const apiBase = 'https://facility-management-housekeeping-d404.onrender.com';
 
 export async function apiRequest(endpoint: string, options?: RequestInit) {
   const token = await AsyncStorage.getItem('auth_token');

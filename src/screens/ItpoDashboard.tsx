@@ -3,7 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, TextInput, RefreshControl, St
 import { DashboardShell } from '../components/DashboardShell'
 import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal } from '../components/ui'
 import { ModernLoader } from '../components/ModernLoader'
-import { api, photoUrl } from '../lib/api'
+import { api, photoUrl, API_BASE } from '../lib/api'
 import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
 import { Ionicons } from '@expo/vector-icons'
@@ -238,7 +238,7 @@ function ComplaintDetailModal({ complaint, visible, onClose, showToast, onStatus
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             {photos.map((p: string, i: number) => {
               const uri = photoUrl(p) || p
-              return <Image key={i} source={{ uri: uri.startsWith('/') ? `https://facility-management-housekeeping.onrender.com${uri}` : uri }} style={styles.photo} resizeMode="cover" />
+              return <Image key={i} source={{ uri: uri.startsWith('/') ? `${API_BASE}${uri}` : uri }} style={styles.photo} resizeMode="cover" />
             })}
           </ScrollView>
         </>

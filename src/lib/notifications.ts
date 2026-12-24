@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications'
 import Constants from 'expo-constants'
-import { getToken } from './api'
+import { getToken, API_BASE } from './api'
 
 // Configure notification behavior
 Notifications.setNotificationHandler({
@@ -42,7 +42,7 @@ export async function registerForPushNotifications(): Promise<string | null> {
     const userToken = await getToken()
     if (userToken) {
       try {
-        await fetch('https://facility-management-housekeeping.onrender.com/api/push-token', {
+        await fetch(`${API_BASE}/api/push-token`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
