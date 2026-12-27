@@ -3,7 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, TextInput, RefreshControl, St
 import { DashboardShell } from '../components/DashboardShell'
 import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal } from '../components/ui'
 import { ModernLoader } from '../components/ModernLoader'
-import { api, photoUrl, API_BASE } from '../lib/api'
+import { api, photoUrl, API_BASE, dedupePhotos } from '../lib/api'
 import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
 import { Ionicons } from '@expo/vector-icons'
@@ -217,7 +217,7 @@ function ComplaintDetailModal({ complaint, visible, onClose, showToast, onStatus
   if (!visible || !complaint) return null
   let photos: string[] = []
   try { const p = typeof complaint.photos === 'string' ? JSON.parse(complaint.photos) : complaint.photos; if (Array.isArray(p)) photos = p } catch {}
-  if (!photos.length && complaint.photo_url) photos = [complaint.photo_url]
+  photos = dedupePhotos([...photos, complaint.photo_url])
   const done = complaint.status === 'COMPLETED' || complaint.status === 'RESOLVED'
   return (
     <AppModal visible={visible} onClose={onClose} title={complaint.public_id || `#${complaint.id}`}>

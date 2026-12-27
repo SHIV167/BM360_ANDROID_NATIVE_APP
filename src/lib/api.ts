@@ -88,3 +88,21 @@ export function photoUrl(file: string | null | undefined): string | null {
   if (file.startsWith('/api/photo')) return `${API_BASE}${file}`
   return `${API_BASE}/api/photo?file=${encodeURIComponent(file)}`
 }
+
+// Dedupe photo references by image identity — the same file can appear as
+// both photo_url and inside the photos array (different URL forms).
+export function dedupePhotos(list: any[]): string[] {
+  const key = (src: any) => {
+    const s = String(src || '')
+    const fileParam = s.match(/[?&]file=([^&]+)/)?.[1]
+    if (fileParam) try { return decodeURIComponent(fileParam) } catch {}
+    return s.split('?')[0].split('/').filter(Boolean).pop() || s
+  }
+  const seen = new Set<string>()
+  return (list || []).filter(Boolean).filter((src: any) => {
+    const k = key(src)
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}

@@ -6,7 +6,7 @@ import {
 import { DashboardShell } from '../components/DashboardShell'
 import { Card, Button, Input, Badge, StatCard, EmptyState, AppModal, PhotoGallery } from '../components/ui'
 import { ModernLoader } from '../components/ModernLoader'
-import { api, photoUrl, uriToDataUrl } from '../lib/api'
+import { api, photoUrl, uriToDataUrl, dedupePhotos } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
 import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
@@ -104,7 +104,7 @@ export default function AdminDashboard() {
   }
 
   const photosOf = (c: any): string[] => {
-    try { const p = typeof c.photos === 'string' ? JSON.parse(c.photos) : c.photos; if (Array.isArray(p) && p.length) return p } catch {}
+    try { const p = typeof c.photos === 'string' ? JSON.parse(c.photos) : c.photos; if (Array.isArray(p) && p.length) return dedupePhotos([...p, c.photo_url]) } catch {}
     return c.photo_url ? [c.photo_url] : []
   }
 
@@ -458,7 +458,7 @@ function zonesOf(o: any): string[] {
 }
 
 function photosOf(c: any): string[] {
-  try { const p = typeof c.photos === 'string' ? JSON.parse(c.photos) : c.photos; if (Array.isArray(p) && p.length) return p } catch {}
+  try { const p = typeof c.photos === 'string' ? JSON.parse(c.photos) : c.photos; if (Array.isArray(p) && p.length) return dedupePhotos([...p, c.photo_url]) } catch {}
   return c.photo_url ? [c.photo_url] : []
 }
 
@@ -523,8 +523,18 @@ function AdminComplaintModal({ complaint, visible, onClose, agencies, officials,
   if (!visible || !complaint) return null
   const allPhotos = [...photosOf(complaint), ...photos.map((p) => p.uri)]
 
-  const pickPhotos = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
+  const pickPhotos = async (source: 'gallery' | 'camera' = 'gallery') => {
+    let res: any
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync()
+      if (!perm.granted) { showToast('Camera permission required', 'error'); return }
+      res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+      if (res.canceled) return
+      const ok = res.assets.filter((a: any) => !a.fileSize || a.fileSize <= 5 * 1024 * 1024).slice(0, Math.max(0, 5 - photosOf(complaint).length - photos.length))
+      setPhotos([...photos, ...ok.map((a: any) => ({ uri: a.uri, name: a.fileName || 'p.jpg', type: a.mimeType || 'image/jpeg' }))])
+      return
+    }
+    res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
     if (!res.canceled) {
       const ok = res.assets.filter((a: any) => !a.fileSize || a.fileSize <= 5 * 1024 * 1024).slice(0, 5 - photosOf(complaint).length - photos.length)
       setPhotos([...photos, ...ok.map((a: any) => ({ uri: a.uri, name: a.fileName || 'p.jpg', type: a.mimeType || 'image/jpeg' }))])
@@ -623,7 +633,10 @@ function AdminComplaintModal({ complaint, visible, onClose, agencies, officials,
         <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
       </TouchableOpacity>
 
-      <Button title={'Evidence Photos ' + String(photosOf(complaint).length + photos.length)} icon="camera" variant="outline" onPress={pickPhotos} style={{ marginTop: spacing.md, marginBottom: spacing.sm }} />
+      <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md, marginBottom: spacing.sm }}>
+        <Button title="Gallery" icon="images" variant="outline" onPress={() => pickPhotos('gallery')} style={{ flex: 1 }} />
+        <Button title="Camera" icon="camera" variant="outline" onPress={() => pickPhotos('camera')} style={{ flex: 1 }} />
+      </View>
       <PhotoGallery photos={photosOf(complaint)} photoUrl={(f: string) => photoUrl(f) || f} />
       {photos.map((p, i) => <Image key={'n' + i} source={{ uri: p.uri }} style={styles.photo} resizeMode="cover" />)}
 
@@ -668,8 +681,18 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
     return areaRecords.filter((a) => { const az = (a.zone || '').trim().toLowerCase(); return !!az && (az === sz || az.includes(sz) || sz.includes(az)) }).map((a) => a.name)
   })()
 
-  const pickPhotos = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
+  const pickPhotos = async (source: 'gallery' | 'camera' = 'gallery') => {
+    let res: any
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync()
+      if (!perm.granted) { showToast('Camera permission required', 'error'); return }
+      res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+      if (res.canceled) return
+      const ok = res.assets.filter((a: any) => !a.fileSize || a.fileSize <= 5 * 1024 * 1024).slice(0, Math.max(0, 5 - photos.length))
+      setPhotos([...photos, ...ok.map((a: any) => ({ uri: a.uri, name: a.fileName || 'p.jpg', type: a.mimeType || 'image/jpeg' }))])
+      return
+    }
+    res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.7 })
     if (!res.canceled) {
       const ok = res.assets.filter((a: any) => !a.fileSize || a.fileSize <= 5 * 1024 * 1024).slice(0, 5 - photos.length)
       setPhotos([...photos, ...ok.map((a: any) => ({ uri: a.uri, name: a.fileName || 'p.jpg', type: a.mimeType || 'image/jpeg' }))])
@@ -720,7 +743,10 @@ function NewComplaintModal({ visible, onClose, agencies, officials, zones, onCre
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: spacing.md }}>
         {PRIORITIES.map((p) => <TouchableOpacity key={p} onPress={() => setPriority(p)} style={[styles.chip, priority === p && { backgroundColor: p === 'CRITICAL' || p === 'HIGH' ? colors.danger : p === 'MEDIUM' ? colors.warning : colors.info }]}><Text style={[styles.chipText, priority === p && { color: '#fff' }]}>{p}</Text></TouchableOpacity>)}
       </View>
-      <Button title={'Add Photos ' + String(photos.length)} icon="camera" variant="outline" onPress={pickPhotos} style={{ marginBottom: spacing.md }} />
+      <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
+        <Button title={'Add Photos ' + String(photos.length)} icon="images" variant="outline" onPress={() => pickPhotos('gallery')} style={{ flex: 1 }} />
+        <Button title="Camera" icon="camera" variant="outline" onPress={() => pickPhotos('camera')} style={{ flex: 1 }} />
+      </View>
       {photos.map((p, i) => <Image key={i} source={{ uri: p.uri }} style={styles.photo} resizeMode="cover" />)}
       <Button title="Submit Complaint" icon="send" loading={saving} onPress={submit} />
 

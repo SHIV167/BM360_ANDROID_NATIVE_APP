@@ -132,14 +132,54 @@ export function AppModal({ visible, onClose, children, title }: { visible: boole
 }
 
 export function PhotoGallery({ photos, photoUrl }: { photos: string[]; photoUrl: (f: string) => string | null }) {
-  if (!photos?.length) return null
+  const [viewer, setViewer] = React.useState<number | null>(null)
+  const uris = (photos || []).map((p) => photoUrl(p)).filter(Boolean) as string[]
+  if (!uris.length) return null
+  const cur = viewer !== null ? uris[Math.min(viewer, uris.length - 1)] : null
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: spacing.sm }}>
-      {photos.map((p, i) => {
-        const uri = photoUrl(p)
-        return uri ? <Image key={i} source={{ uri }} style={styles.photo} resizeMode="cover" /> : null
-      })}
-    </ScrollView>
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: spacing.sm }}>
+        {uris.map((u, i) => (
+          <TouchableOpacity key={i} onPress={() => setViewer(i)} activeOpacity={0.8}>
+            <Image source={{ uri: u }} style={styles.photo} resizeMode="cover" />
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+
+      {/* Fullscreen lightbox */}
+      <Modal visible={viewer !== null} animationType="fade" onRequestClose={() => setViewer(null)}>
+        <View style={{ flex: 1, backgroundColor: '#000' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
+            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>{viewer! + 1} / {uris.length}</Text>
+            <TouchableOpacity onPress={() => setViewer(null)} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="close" size={20} color="#fff" />
+            </TouchableOpacity>
+          </View>
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            {cur ? <Image source={{ uri: cur }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}
+            {uris.length > 1 && (
+              <>
+                <TouchableOpacity onPress={() => setViewer((viewer! - 1 + uris.length) % uris.length)} style={{ position: 'absolute', left: spacing.lg, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="chevron-back" size={22} color="#fff" />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setViewer((viewer! + 1) % uris.length)} style={{ position: 'absolute', right: spacing.lg, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="chevron-forward" size={22} color="#fff" />
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+          {uris.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm }}>
+              {uris.map((u, i) => (
+                <TouchableOpacity key={i} onPress={() => setViewer(i)}>
+                  <Image source={{ uri: u }} style={{ width: 56, height: 56, borderRadius: 8, borderWidth: 2, borderColor: i === viewer ? '#1b8f84' : 'rgba(255,255,255,0.25)' }} resizeMode="cover" />
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      </Modal>
+    </>
   )
 }
 

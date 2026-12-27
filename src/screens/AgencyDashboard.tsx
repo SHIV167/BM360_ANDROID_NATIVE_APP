@@ -11,7 +11,7 @@ import { QRScanner } from '../components/QRScanner'
 import { ModernLoader } from '../components/ModernLoader'
 import ZoneSelectModal from '../components/ZoneSelectModal'
 import { ProfileScreen } from '../components/ProfileScreen'
-import { api, photoUrl, uriToDataUrl } from '../lib/api'
+import { api, photoUrl, uriToDataUrl, dedupePhotos } from '../lib/api'
 import { useServiceOptions } from '../lib/useServices'
 import { colors, spacing } from '../lib/theme'
 import { useAuth } from '../lib/auth'
@@ -367,7 +367,7 @@ export default function AgencyDashboard() {
 function photosOf(c: any): string[] {
   try {
     const p = typeof c.photos === 'string' ? JSON.parse(c.photos) : c.photos
-    if (Array.isArray(p) && p.length) return p
+    if (Array.isArray(p) && p.length) return dedupePhotos([...p, c.photo_url])
   } catch {}
   return c.photo_url ? [c.photo_url] : []
 }
